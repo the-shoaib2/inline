@@ -2,8 +2,7 @@
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist",
-    "rootDir": "./src",
-    "composite": true,
+    "composite": false,
     "lib": [
       "ES2020",
       "DOM"
@@ -16,16 +15,5 @@
   },
   "include": [
     "src/**/*"
-  ],
-  "references": [
-    {
-      "path": "../../shared"
-    },
-    {
-      "path": "../language"
-    },
-    {
-      "path": "../events"
-    }
   ]
 }

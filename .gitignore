@@ -10,8 +10,6 @@ yarn.lock
 # ============================================
 .turbo/
 
-
-
 # ============================================
 # Build Outputs
 # ============================================
@@ -19,6 +17,18 @@ out/
 dist/
 build/
 *.vsix
+
+# TypeScript build info
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# Compiled files in src directories (should only be in dist/)
+**/src/**/*.js
+**/src/**/*.js.map
+**/src/**/*.d.ts
+**/src/**/*.d.ts.map
+# But allow source .js files (if any)
+!**/src/**/*.source.js
 
 # Rust build artifacts
 target/
@@ -49,6 +59,7 @@ coverage/
 *.lcov
 .coverage
 htmlcov/
+test-results/
 
 # ============================================
 # VS Code
@@ -115,10 +126,30 @@ resources/models/*
 .temp/
 .cache/
 
+# Temporary scripts
+fix-*.ps1
+fix-*.sh
+temp-*.js
+temp-*.ts
+
 # ============================================
 # Misc
 # ============================================
 *.bak
 *.orig
 *.rej
-.eslintcache.turbo
+.eslintcache
+.turbo
+
+# ============================================
+# Artifacts (generated documentation)
+# ============================================
+*.md.backup
+*_backup.md
+
+# ============================================
+# Native Module Packages (excluded from workspace)
+# ============================================
+# Note: These are kept in repo but excluded from builds
+# packages/analyzer/
+# packages/accelerator/

@@ -2,8 +2,7 @@
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist",
-    "rootDir": "src",
-    "composite": true,
+    "composite": false,
     "types": [
       "node"
     ]
@@ -16,22 +15,5 @@
     "dist",
     "out",
     "test"
-  ],
-  "references": [
-    {
-      "path": "../../core"
-    },
-    {
-      "path": "../../shared"
-    },
-    {
-      "path": "../language"
-    },
-    {
-      "path": "../storage"
-    },
-    {
-      "path": "../events"
-    }
   ]
 }

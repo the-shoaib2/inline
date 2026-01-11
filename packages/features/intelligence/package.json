@@ -16,8 +16,6 @@
         "test:e2e": "vitest run __tests__/e2e"
     },
     "dependencies": {
-        "@inline/accelerator": "workspace:*",
-        "@inline/analyzer": "workspace:*",
         "@inline/core": "workspace:*",
         "@inline/shared": "workspace:*",
         "@inline/language": "workspace:*",

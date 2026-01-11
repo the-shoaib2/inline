@@ -1,6 +1,8 @@
 packages:
   - packages/*
   - packages/features/*
+  - '!packages/analyzer'
+  - '!packages/accelerator'
 
 ignoredBuiltDependencies:
   - esbuild

@@ -222,11 +222,8 @@
     "test:e2e:refactoring": "node ./dist/test/suites/e2e/features/refactoring-all-languages.test.js",
     "test:coverage": "nyc pnpm test:e2e",
     "test:benchmark": "IsBenchmark=true node ./dist/test/runTest.js benchmark-llm.test.js",
-    "build:native:analyzer": "pnpm --filter @inline/analyzer build",
-    "build:native:accelerator": "pnpm --filter @inline/accelerator build",
-    "build:native": "pnpm build:native:analyzer && pnpm build:native:accelerator",
-    "build": "pnpm build:native && pnpm compile",
-    "postinstall": "pnpm build:native"
+    "build": "pnpm compile",
+    "postinstall": "echo \"Installation complete - no native modules to build\""
   },
   "devDependencies": {
     "@inline/webview": "workspace:*",
@@ -249,8 +246,6 @@
     "typescript": "^5.7.3"
   },
   "dependencies": {
-    "@inline/analyzer": "workspace:*",
-    "@inline/accelerator": "workspace:*",
     "@inline/core": "workspace:*",
     "@inline/shared": "workspace:*",
     "@inline/completion": "workspace:*",
