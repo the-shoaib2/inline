@@ -13,7 +13,9 @@
     "reset": "./scripts/reset.sh",
     "dev": "turbo run compile --filter=inline -- --watch",
     "check-types": "tsc -b",
-    "validate": "turbo run check-types lint test"
+    "check-types:strict": "tsc --project tsconfig.strict.json --noEmit",
+    "validate": "turbo run check-types lint test",
+    "validate:strict": "pnpm check-types:strict && pnpm lint && pnpm test"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^4.0.16",

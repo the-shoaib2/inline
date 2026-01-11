@@ -9,6 +9,9 @@ async function main() {
     // The path to test runner
     const extensionTestsPath = path.resolve(__dirname, './suite/index');
 
+    // Resolve workspace path relative to extension development path
+    const workspacePath = path.join(extensionDevelopmentPath, 'test/fixtures/sample-workspace');
+
     // Download VS Code, unzip it and run the integration test
     await runTests({
       version: '1.93.0',
@@ -18,7 +21,7 @@ async function main() {
         TEST_PATTERN: process.argv[2]
       },
       launchArgs: [
-        path.resolve(__dirname, './fixtures/sample-workspace')
+        workspacePath
       ]
     });
   } catch (err) {

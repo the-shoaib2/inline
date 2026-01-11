@@ -59,6 +59,20 @@ let dependencyChecker: DependencyChecker;
  */
 export async function activate(context: vscode.ExtensionContext) {
     try {
+        // Suppress known non-critical warnings
+        const originalEmitWarning = process.emitWarning;
+        process.emitWarning = (warning: string | Error, ...args: any[]) => {
+            const warningMessage = typeof warning === 'string' ? warning : warning.message;
+
+            // Suppress SQLite experimental warnings (expected in Node 22)
+            if (warningMessage && warningMessage.includes('SQLite is an experimental feature')) {
+                return;
+            }
+
+            // Call original emitWarning for other warnings
+            return originalEmitWarning.call(process, warning, ...args);
+        };
+
         // Configure network settings first for offline detection
         NetworkConfig.configure();
 
@@ -345,10 +359,10 @@ function registerCommands(context: vscode.ExtensionContext, _modelManagerImpleme
         }),
 
         vscode.commands.registerCommand('inline.showMetrics', async () => {
-             const report = completionProvider.getPerformanceReport();
-             const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
-             await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
-             telemetryManager.trackEvent('metrics_viewed');
+            const report = completionProvider.getPerformanceReport();
+            const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
+            await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+            telemetryManager.trackEvent('metrics_viewed');
         }),
 
         vscode.commands.registerCommand('inline.showEventStats', async () => {
@@ -487,7 +501,7 @@ function registerCommands(context: vscode.ExtensionContext, _modelManagerImpleme
             try {
                 console.log('[INLINE] Manual completion trigger activated');
                 const items = await completionProvider.triggerCompletion(editor.document, editor.selection.active);
-                
+
                 if (items.length > 0) {
                     vscode.window.showInformationMessage(`Generated ${items.length} completion(s)`);
                 } else {

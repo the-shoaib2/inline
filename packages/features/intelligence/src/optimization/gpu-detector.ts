@@ -66,7 +66,7 @@ export class GPUDetector implements IGPUDetector {
             return gpuInfo;
         } catch (error) {
             this.logger.error('GPU detection failed:', error as Error);
-            
+
             // Retry logic
             if (this.detectionAttempts < this.maxRetries) {
                 this.logger.info(`Retrying GPU detection (attempt ${this.detectionAttempts + 1}/${this.maxRetries})...`);
@@ -126,7 +126,8 @@ export class GPUDetector implements IGPUDetector {
                 // Try nvidia-smi command
                 const output = execSync('nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits', {
                     encoding: 'utf-8',
-                    timeout: 2000
+                    timeout: 2000,
+                    stdio: ['pipe', 'pipe', 'ignore'] // Suppress stderr to avoid error messages
                 });
 
                 const vramMB = parseInt(output.trim(), 10);

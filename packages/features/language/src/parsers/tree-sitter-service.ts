@@ -93,14 +93,61 @@ export class TreeSitterService {
         this.wasmDir = getResourcePath(context.extensionUri, RESOURCE_PATHS.TREE_SITTER_WASMS);
 
         try {
-            // Initialize Tree-sitter WASM
-            await Parser.init();
-            this.logger.info('Tree-sitter WASM initialized');
-            this.initialized = true;
+            // Initialize Tree-sitter WASM with proper path configuration
+            // In VS Code extension context, we need to provide the WASM file location
+            const fs = require('fs');
+
+            // Try to locate tree-sitter.wasm from node_modules
+            const possibleWasmPaths = [
+                // In bundled extension
+                path.join(context.extensionPath, 'node_modules', 'web-tree-sitter', 'tree-sitter.wasm'),
+                // In development
+                path.join(context.extensionPath, '..', '..', 'node_modules', 'web-tree-sitter', 'tree-sitter.wasm'),
+                // Fallback to resources directory if we copy it there
+                path.join(this.wasmDir, 'tree-sitter.wasm')
+            ];
+
+            let wasmPath: string | undefined;
+            for (const testPath of possibleWasmPaths) {
+                if (fs.existsSync(testPath)) {
+                    wasmPath = testPath;
+                    this.logger.debug(`Found tree-sitter.wasm at: ${wasmPath}`);
+                    break;
+                }
+            }
+
+            if (wasmPath) {
+                // Initialize with explicit WASM path
+                await Parser.init({
+                    locateFile(_scriptName: string, _scriptDirectory: string) {
+                        return wasmPath!;
+                    }
+                });
+                this.logger.info('Tree-sitter WASM initialized successfully');
+                this.initialized = true;
+            } else {
+                // Try default initialization as fallback
+                this.logger.warn('tree-sitter.wasm not found in expected locations, trying default init');
+                try {
+                    await Parser.init();
+                    this.logger.info('Tree-sitter WASM initialized with default configuration');
+                    this.initialized = true;
+                } catch (fallbackError) {
+                    // Don't throw - just disable Tree-sitter features gracefully
+                    this.logger.warn('Tree-sitter WASM initialization failed, features will be limited');
+                    this.logger.debug('Checked paths:', possibleWasmPaths);
+                    console.warn('Tree-sitter features disabled - WASM initialization failed');
+                    // Don't set initialized to true, but don't throw either
+                    return;
+                }
+            }
         } catch (error) {
+            // Graceful degradation - log the error but don't crash the extension
             console.error('Failed to init Tree-sitter WASM:', error);
             this.logger.error('Failed to initialize Tree-sitter:', error as Error);
-            throw error;
+            this.logger.warn('Tree-sitter features will be disabled');
+            // Don't throw - allow extension to continue without Tree-sitter
+            return;
         }
     }
 

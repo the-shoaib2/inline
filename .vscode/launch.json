@@ -6,26 +6,27 @@
             "type": "extensionHost",
             "request": "launch",
             "args": [
-                "${workspaceFolder}/packages/extension/test/fixtures/sample-workspace",
-                "--extensionDevelopmentPath=${workspaceFolder}/packages/extension"
+                "--disable-workspace-trust",
+                "--extensionDevelopmentPath=${workspaceFolder}/packages/extension",
+                "${workspaceFolder}/packages/extension/test/fixtures/sample-workspace"
             ],
             "outFiles": [
-                "${workspaceFolder}/out/**/*.js"
+                "${workspaceFolder}/packages/extension/dist/**/*.js"
             ],
-            "preLaunchTask": "${workspaceFolder}/npm: compile"
+            "preLaunchTask": "npm: compile"
         },
         {
-            "name": "Run Extension",
+            "name": "Run Extension (Current Workspace)",
             "type": "extensionHost",
             "request": "launch",
             "args": [
-                "--extensionDevelopmentPath=${workspaceFolder}/packages/extension",
-                "${workspaceFolder}"
+                "--disable-workspace-trust",
+                "--extensionDevelopmentPath=${workspaceFolder}/packages/extension"
             ],
             "outFiles": [
-                "${workspaceFolder}/out/**/*.js"
+                "${workspaceFolder}/packages/extension/dist/**/*.js"
             ],
-            "preLaunchTask": "${workspaceFolder}/npm: compile"
+            "preLaunchTask": "npm: compile"
         }
     ]
 }
