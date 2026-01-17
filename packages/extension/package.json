@@ -256,7 +256,7 @@
     "@inline/events": "workspace:*",
     "@inline/navigation": "workspace:*",
     "@types/tar": "^6.1.13",
-    "tar": "^7.5.2",
+    "tar": "^7.5.3",
     "web-tree-sitter": "^0.26.3",
     "node-llama-cpp": "^3.3.3"
   }
