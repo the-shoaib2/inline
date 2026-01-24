@@ -16,7 +16,7 @@
     "dependencies": {
         "@inline/core": "workspace:*",
         "@types/tar": "^6.1.13",
-        "tar": "^7.4.3"
+        "tar": "^7.5.4"
     },
     "devDependencies": {
         "@types/node": "22.10.5",
