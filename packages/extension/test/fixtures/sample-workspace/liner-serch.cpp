@@ -10,3 +10,20 @@ int linear_search(int arr[], int size, int target) {
     return -1; // Target not found
 }
 
+int main() {
+    int arr[] = {4, 2, 5, 1, 3};
+    int size = sizeof(arr) / sizeof(arr[0]);
+    int target = 1;
+
+    int result = linear_search(arr, size, target);
+    if (result != -1) {
+        printf("Element found at index: %d\n", result);
+    } else {
+        printf("Element not found in the array.\n");
+    }
+
+    return 0;
+}
+
+//////////////////
+

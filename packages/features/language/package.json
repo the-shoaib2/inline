@@ -11,7 +11,7 @@
     "scripts": {
         "build": "tsc -p tsconfig.json --skipLibCheck",
         "watch": "tsc -p tsconfig.json --watch",
-        "clean": "rimraf dist tsconfig.tsbuildinfo"
+        "clean": "rimraf dist tsconfig.tsbuildinfo src/**/*.js src/**/*.d.ts src/**/*.map"
     },
     "dependencies": {
         "@inline/core": "workspace:*",

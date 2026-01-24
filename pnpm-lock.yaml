@@ -93,8 +93,8 @@ importers:
         specifier: ^7.5.2
         version: 7.5.2
       web-tree-sitter:
-        specifier: ^0.26.3
-        version: 0.26.3
+        specifier: 0.25.2
+        version: 0.25.2
     devDependencies:
       '@inline/webview':
         specifier: workspace:*
@@ -3886,8 +3886,8 @@ packages:
   web-tree-sitter@0.24.7:
     resolution: {integrity: sha512-CdC/TqVFbXqR+C51v38hv6wOPatKEUGxa39scAeFSm98wIhZxAYonhRQPSMmfZ2w7JDI0zQDdzdmgtNk06/krQ==}
 
-  web-tree-sitter@0.26.3:
-    resolution: {integrity: sha512-JIVgIKFS1w6lejxSntCtsS/QsE/ecTS00en809cMxMPxaor6MvUnQ+ovG8uTTTvQCFosSh4MeDdI5bSGw5SoBw==}
+  web-tree-sitter@0.25.2:
+    resolution: {integrity: sha512-QfQdqcxIBDUn221amRY4A/KK6dBL3NjBOEP40QqHlkRBVGbeO0CHg4zpvtVcF4qC+cUefqZF4aSY8BSnnazlUA==}
 
   which@2.0.2:
     resolution: {integrity: sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==}
@@ -7628,7 +7628,7 @@ snapshots:
 
   web-tree-sitter@0.24.7: {}
 
-  web-tree-sitter@0.26.3: {}
+  web-tree-sitter@0.25.2: {}
 
   which@2.0.2:
     dependencies:
