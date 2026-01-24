@@ -11,6 +11,7 @@
     "scripts": {
         "build": "tsc -p tsconfig.json --skipLibCheck",
         "watch": "tsc -p tsconfig.json --watch",
+        "test": "vitest run",
         "clean": "rimraf dist tsconfig.tsbuildinfo"
     },
     "dependencies": {
