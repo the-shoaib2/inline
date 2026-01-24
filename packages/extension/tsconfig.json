@@ -12,7 +12,8 @@
     "exclude": [
         "node_modules",
         "dist",
-        "out"
+        "out",
+        "test/fixtures"
     ],
     "references": [
         {
