@@ -100,7 +100,7 @@ export class AdaptiveContextManager {
                 // These models get confused with too much information
                 return {
                     enableVerboseHeader: hasUserPreference ? userVerbose! : false,
-                    maxContextLength: 2000,
+                    maxContextLength: 3000,
                     includeTypeDefinitions: false,
                     includeFunctionSignatures: false,
                     includeRelatedFiles: false,
@@ -116,15 +116,15 @@ export class AdaptiveContextManager {
                 // Can handle moderate context without confusion
                 return {
                     enableVerboseHeader: hasUserPreference ? userVerbose! : true,
-                    maxContextLength: 4000,
+                    maxContextLength: 6000,
                     includeTypeDefinitions: true,
                     includeFunctionSignatures: true,
                     includeRelatedFiles: true,
                     includeProjectRules: true,
                     includeCodingPatterns: true,
-                    maxRelatedFiles: 2,
-                    maxFunctions: 5,
-                    maxTypes: 5
+                    maxRelatedFiles: 3,
+                    maxFunctions: 8,
+                    maxTypes: 8
                 };
 
             case ModelSize.LARGE:

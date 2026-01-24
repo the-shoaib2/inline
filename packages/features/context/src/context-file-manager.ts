@@ -97,11 +97,14 @@ export class ContextFileManager {
 
     /**
      * Load all context files from .inline folder
+     * Optimized with caching to avoid redundant disk I/O
      */
     async loadContextFiles(workspaceUri: vscode.Uri): Promise<string> {
+        const cacheKey = workspaceUri.toString();
+
         // Check cache first
-        const cached = this.contextCache.get(workspaceUri.toString());
-        if (cached) {
+        const cached = this.contextCache.get(cacheKey);
+        if (cached !== undefined) {
             return cached;
         }
 
@@ -112,24 +115,37 @@ export class ContextFileManager {
             const files = await vscode.workspace.fs.readDirectory(inlineFolderUri);
             let combinedContext = '';
 
+            // Sort files to ensure stable context order (prioritize context.md)
+            files.sort((a, b) => {
+                if (a[0] === ContextFileManager.CONTEXT_FILE) return -1;
+                if (b[0] === ContextFileManager.CONTEXT_FILE) return 1;
+                return a[0].localeCompare(b[0]);
+            });
+
             for (const [filename, fileType] of files) {
                 if (fileType === vscode.FileType.File && this.isContextFile(filename)) {
                     const fileUri = vscode.Uri.joinPath(inlineFolderUri, filename);
-                    const content = await vscode.workspace.fs.readFile(fileUri);
-                    const text = new TextDecoder().decode(content);
+                    try {
+                        const content = await vscode.workspace.fs.readFile(fileUri);
+                        const text = new TextDecoder().decode(content);
 
-                    combinedContext += `\n// Context from ${filename}\n`;
-                    combinedContext += text;
-                    combinedContext += '\n';
+                        combinedContext += `\n// Context from ${filename}\n`;
+                        combinedContext += text;
+                        combinedContext += '\n';
+                    } catch (e) {
+                        console.warn(`[ContextFileManager] Failed to read ${filename}:`, e);
+                    }
                 }
             }
 
-            // Cache the result
-            this.contextCache.set(workspaceUri.toString(), combinedContext);
+            // Cache the result (even if empty to avoid re-scanning)
+            this.contextCache.set(cacheKey, combinedContext);
 
             return combinedContext;
         } catch (error) {
-            console.warn('[ContextFileManager] Failed to load context files:', error);
+            console.warn('[ContextFileManager] Failed to load context directory:', error);
+            // Cache error state as empty to avoid spamming
+            this.contextCache.set(cacheKey, '');
             return '';
         }
     }

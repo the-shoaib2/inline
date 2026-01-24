@@ -43,38 +43,40 @@ export class SemanticAnalyzer {
      * @param document VS Code document to analyze
      * @returns Array of import information with module and line number
      */
-    async extractImportsEnhanced(document: vscode.TextDocument): Promise<ImportInfo[]> {
+    async extractImportsEnhanced(document: vscode.TextDocument, tree?: any): Promise<ImportInfo[]> {
         const imports: ImportInfo[] = [];
         const language = document.languageId;
-        
+
         // Use Tree-sitter if supported
         if (!this.treeSitterService.isSupported(language)) {
             return imports;
         }
-        
+
         try {
             const code = document.getText();
-            const tree = await this.treeSitterService.parseWasm(code, language);
+            if (!tree) {
+                tree = await this.treeSitterService.parseWasm(code, language);
+            }
             if (!tree) return imports;
-            
+
             const queries = this.treeSitterService.getLanguageQueries(language);
             if (!queries.imports) return imports;
-            
+
             const matches = this.treeSitterService.query(tree, queries.imports, language);
-            
+
             for (const match of matches) {
                 // Extract import info from captures
-                const moduleCapture = match.captures.find(c => 
+                const moduleCapture = match.captures.find(c =>
                     ['import.module', 'import.source', 'module.name'].includes(c.name)
                 );
-                const nameCapture = match.captures.find(c => 
+                const nameCapture = match.captures.find(c =>
                     ['import.name', 'import.clause', 'imported.name'].includes(c.name)
                 );
-                
+
                 if (moduleCapture) {
                     const module = moduleCapture.node.text.replace(/['"]/g, ''); // Remove quotes
                     const importNames = nameCapture ? [nameCapture.node.text] : [];
-                    
+
                     imports.push({
                         module,
                         imports: importNames,
@@ -86,7 +88,7 @@ export class SemanticAnalyzer {
         } catch (error) {
             console.error(`[SemanticAnalyzer] Error extracting imports for ${language}:`, error);
         }
-        
+
         return imports;
     }
 
@@ -94,38 +96,40 @@ export class SemanticAnalyzer {
      * Extract detailed function information with parameters and types.
      * Uses Tree-sitter for accurate parsing across all 42 supported languages.
      */
-    async extractFunctionsEnhanced(document: vscode.TextDocument): Promise<FunctionInfo[]> {
+    async extractFunctionsEnhanced(document: vscode.TextDocument, tree?: any): Promise<FunctionInfo[]> {
         const functions: FunctionInfo[] = [];
         const language = document.languageId;
-        
+
         if (!this.treeSitterService.isSupported(language)) {
             return functions;
         }
-        
+
         try {
             const code = document.getText();
-            const tree = await this.treeSitterService.parseWasm(code, language);
+            if (!tree) {
+                tree = await this.treeSitterService.parseWasm(code, language);
+            }
             if (!tree) return functions;
-            
+
             const queries = this.treeSitterService.getLanguageQueries(language);
             if (!queries.functions) return functions;
-            
+
             const matches = this.treeSitterService.query(tree, queries.functions, language);
-            
+
             for (const match of matches) {
-                const nameCapture = match.captures.find(c => 
+                const nameCapture = match.captures.find(c =>
                     ['function.name', 'function.identifier', 'name'].includes(c.name)
                 );
-                const paramsCapture = match.captures.find(c => 
+                const paramsCapture = match.captures.find(c =>
                     ['function.parameters', 'parameters'].includes(c.name)
                 );
-                const returnCapture = match.captures.find(c => 
+                const returnCapture = match.captures.find(c =>
                     ['function.return_type', 'return_type', 'type'].includes(c.name)
                 );
-                
+
                 if (nameCapture) {
                     const fullText = match.captures[0]?.node.text || '';
-                    
+
                     functions.push({
                         name: nameCapture.node.text,
                         signature: fullText.split('\n')[0].trim(), // First line only
@@ -140,7 +144,7 @@ export class SemanticAnalyzer {
         } catch (error) {
             console.error(`[SemanticAnalyzer] Error extracting functions for ${language}:`, error);
         }
-        
+
         return functions;
     }
 
@@ -148,38 +152,40 @@ export class SemanticAnalyzer {
      * Extract detailed class information with methods and properties.
      * Uses Tree-sitter for accurate parsing across all 42 supported languages.
      */
-    async extractClassesEnhanced(document: vscode.TextDocument): Promise<ClassInfo[]> {
+    async extractClassesEnhanced(document: vscode.TextDocument, tree?: any): Promise<ClassInfo[]> {
         const classes: ClassInfo[] = [];
         const language = document.languageId;
-        
+
         if (!this.treeSitterService.isSupported(language)) {
             return classes;
         }
-        
+
         try {
             const code = document.getText();
-            const tree = await this.treeSitterService.parseWasm(code, language);
+            if (!tree) {
+                tree = await this.treeSitterService.parseWasm(code, language);
+            }
             if (!tree) return classes;
-            
+
             const queries = this.treeSitterService.getLanguageQueries(language);
             if (!queries.classes) return classes;
-            
+
             const matches = this.treeSitterService.query(tree, queries.classes, language);
-            
+
             for (const match of matches) {
-                const nameCapture = match.captures.find(c => 
+                const nameCapture = match.captures.find(c =>
                     ['class.name', 'class.identifier', 'name'].includes(c.name)
                 );
-                const extendsCapture = match.captures.find(c => 
+                const extendsCapture = match.captures.find(c =>
                     ['class.superclass', 'superclass', 'extends'].includes(c.name)
                 );
-                const implementsCapture = match.captures.find(c => 
+                const implementsCapture = match.captures.find(c =>
                     ['class.implements', 'implements'].includes(c.name)
                 );
-                
+
                 if (nameCapture) {
                     const fullText = match.captures[0]?.node.text || '';
-                    
+
                     classes.push({
                         name: nameCapture.node.text,
                         extends: extendsCapture?.node.text,
@@ -194,7 +200,7 @@ export class SemanticAnalyzer {
         } catch (error) {
             console.error(`[SemanticAnalyzer] Error extracting classes for ${language}:`, error);
         }
-        
+
         return classes;
     }
 
@@ -202,38 +208,40 @@ export class SemanticAnalyzer {
      * Extract TypeScript/Java interfaces.
      * Uses Tree-sitter for accurate parsing across all 42 supported languages.
      */
-    async extractInterfacesEnhanced(document: vscode.TextDocument): Promise<InterfaceInfo[]> {
+    async extractInterfacesEnhanced(document: vscode.TextDocument, tree?: any): Promise<InterfaceInfo[]> {
         const interfaces: InterfaceInfo[] = [];
         const language = document.languageId;
-        
+
         if (!this.treeSitterService.isSupported(language)) {
             return interfaces;
         }
-        
+
         try {
             const code = document.getText();
-            const tree = await this.treeSitterService.parseWasm(code, language);
+            if (!tree) {
+                tree = await this.treeSitterService.parseWasm(code, language);
+            }
             if (!tree) return interfaces;
-            
+
             const queries = this.treeSitterService.getLanguageQueries(language);
             // Interfaces might not be available for all languages
             if (!queries.classes) return interfaces;
-            
+
             // For languages without explicit interface queries, we can try to filter classes
             const matches = this.treeSitterService.query(tree, queries.classes, language);
-            
+
             for (const match of matches) {
                 const fullText = match.captures[0]?.node.text || '';
                 // Only include if it's actually an interface
                 if (!fullText.includes('interface')) continue;
-                
-                const nameCapture = match.captures.find(c => 
+
+                const nameCapture = match.captures.find(c =>
                     ['class.name', 'interface.name', 'name'].includes(c.name)
                 );
-                const extendsCapture = match.captures.find(c => 
+                const extendsCapture = match.captures.find(c =>
                     ['class.superclass', 'interface.extends', 'extends'].includes(c.name)
                 );
-                
+
                 if (nameCapture) {
                     interfaces.push({
                         name: nameCapture.node.text,
@@ -247,7 +255,7 @@ export class SemanticAnalyzer {
         } catch (error) {
             console.error(`[SemanticAnalyzer] Error extracting interfaces for ${language}:`, error);
         }
-        
+
         return interfaces;
     }
 
@@ -258,31 +266,31 @@ export class SemanticAnalyzer {
     async extractTypesEnhanced(document: vscode.TextDocument): Promise<TypeInfo[]> {
         const types: TypeInfo[] = [];
         const language = document.languageId;
-        
+
         if (!this.treeSitterService.isSupported(language)) {
             return types;
         }
-        
+
         try {
             const code = document.getText();
             const tree = await this.treeSitterService.parseWasm(code, language);
             if (!tree) return types;
-            
+
             const queries = this.treeSitterService.getLanguageQueries(language);
             // Type aliases might be captured in function/class queries for some languages
             if (!queries.functions) return types;
-            
+
             // For now, use simple text matching for type aliases
             // A full implementation would need dedicated type queries
             const text = document.getText();
             const lines = text.split('\n');
-            
+
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
                 // Match type aliases
                 const typeMatch = line.match(/^\s*(?:export\s+)?type\s+(\w+)\s*=\s*(.+)/);
                 const typedefMatch = line.match(/^\s*typedef\s+(.+?)\s+(\w+)/);
-                
+
                 if (typeMatch) {
                     types.push({
                         name: typeMatch[1],
@@ -300,7 +308,7 @@ export class SemanticAnalyzer {
         } catch (error) {
             console.error(`[SemanticAnalyzer] Error extracting types for ${language}:`, error);
         }
-        
+
         return types;
     }
 
@@ -311,30 +319,30 @@ export class SemanticAnalyzer {
     async extractVariablesEnhanced(document: vscode.TextDocument): Promise<VariableInfo[]> {
         const variables: VariableInfo[] = [];
         const language = document.languageId;
-        
+
         if (!this.treeSitterService.isSupported(language)) {
             return variables;
         }
-        
+
         try {
             const code = document.getText();
             const tree = await this.treeSitterService.parseWasm(code, language);
             if (!tree) return variables;
-            
+
             const queries = this.treeSitterService.getLanguageQueries(language);
             // Use functions query as fallback since variables might not have dedicated queries
             if (!queries.functions) return variables;
-            
+
             // For now, we'll extract variables from the AST directly
             // This is a simplified approach - a full implementation would need dedicated variable queries
             const text = document.getText();
             const lines = text.split('\n');
-            
+
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
                 // Simple pattern matching for common variable declarations
                 const varMatch = line.match(/^\s*(const|let|var|val|auto|def)\s+(\w+)(?:\s*:\s*([^=]+))?(?:\s*=\s*(.+))?/);
-                
+
                 if (varMatch) {
                     variables.push({
                         name: varMatch[2],
@@ -348,7 +356,7 @@ export class SemanticAnalyzer {
         } catch (error) {
             console.error(`[SemanticAnalyzer] Error extracting variables for ${language}:`, error);
         }
-        
+
         return variables;
     }
 
@@ -689,20 +697,8 @@ export class SemanticAnalyzer {
      * 
      * This was impossible with regex due to complex syntax variations.
      */
-    async extractDecorators(document: vscode.TextDocument): Promise<DecoratorInfo[]> {
+    async extractDecorators(document: vscode.TextDocument, tree?: any): Promise<DecoratorInfo[]> {
         const native = NativeLoader.getInstance();
-        /*
-        if (native.isAvailable()) {
-            try {
-                return native.extractDecorators(document.getText(), document.languageId);
-            } catch (error) {
-                // Only log if it's an actual error, not just unsupported language
-                // The native module now returns empty array for unsupported languages
-                console.debug('[SemanticAnalyzer] Native extraction not available, using Tree-sitter fallback');
-            }
-        }
-        */
-
         const decorators: DecoratorInfo[] = [];
         const language = document.languageId;
 
@@ -712,13 +708,12 @@ export class SemanticAnalyzer {
         }
 
         try {
-            console.log(`[SemanticAnalyzer] Extracting decorators for: ${document.uri.toString()} (${document.languageId})`);
-            console.log(`[SemanticAnalyzer] Document has ${document.lineCount} lines, ${document.getText().length} characters`);
             const code = document.getText();
-            const tree = await this.treeSitterService.parseWasm(code, language);
-            
             if (!tree) {
-                console.log(`[SemanticAnalyzer] Failed to parse tree for ${language}`);
+                tree = await this.treeSitterService.parseWasm(code, language);
+            }
+
+            if (!tree) {
                 return decorators;
             }
 
@@ -731,18 +726,18 @@ export class SemanticAnalyzer {
                 console.log(`[SemanticAnalyzer] No decorator query available for ${language}`);
                 return decorators;
             }
-            
+
             console.log(`[SemanticAnalyzer] Decorator query: ${queries.decorators}`);
             console.log(`[SemanticAnalyzer] First 500 chars of code: ${code.substring(0, 500)}`);
             console.log(`[SemanticAnalyzer] Tree structure (first 500 chars): ${tree.rootNode.toString().substring(0, 500)}`);
-            
+
 
             // Execute query
             const matches = this.treeSitterService.query(tree, queries.decorators, language);
             console.debug(`[SemanticAnalyzer] Decorator matches found: ${matches.length}`);
 
             if (matches.length === 0) {
-                 console.debug(`[SemanticAnalyzer] Tree for ${language}: ${tree.rootNode.toString().substring(0, 500)}...`);
+                console.debug(`[SemanticAnalyzer] Tree for ${language}: ${tree.rootNode.toString().substring(0, 500)}...`);
             }
 
             // Process matches
@@ -750,7 +745,7 @@ export class SemanticAnalyzer {
                 // console.debug(`[SemanticAnalyzer] Processing match with ${match.captures.length} captures`);
                 for (const capture of match.captures) {
                     // console.debug(`[SemanticAnalyzer] Capture name: ${capture.name}`);
-                    
+
                     // Handle granular captures (original logic)
                     if (['decorator.name', 'decorator.simple_name', 'attribute.name', 'annotation.name'].includes(capture.name)) {
                         const lineNumber = capture.node.startPosition.row;
@@ -759,7 +754,7 @@ export class SemanticAnalyzer {
                         // Find corresponding args if any
                         const argsCapture = match.captures.find(c => ['decorator.args', 'attribute.args', 'annotation.args'].includes(c.name));
                         const args = argsCapture?.node.text;
-                        
+
                         console.log(`[SemanticAnalyzer] Found decorator: ${name} at line ${lineNumber}`);
 
                         decorators.push({
@@ -767,29 +762,29 @@ export class SemanticAnalyzer {
                             arguments: args,
                             lineNumber
                         });
-                    } 
+                    }
                     // Handle simple whole-node captures (new logic)
                     else if (['decorator', 'attribute', 'annotation'].includes(capture.name)) {
                         const lineNumber = capture.node.startPosition.row;
                         let text = capture.node.text.trim();
-                        
+
                         // Parse name and args from text
                         // Remove leading @ or #[ and trailing ] (for Rust)
                         let name = text;
                         if (name.startsWith('@')) name = name.substring(1);
                         if (name.startsWith('#[')) name = name.substring(2);
                         if (name.endsWith(']')) name = name.substring(0, name.length - 1);
-                        
+
                         let args = undefined;
                         const parenIndex = name.indexOf('(');
                         if (parenIndex > 0) {
                             args = name.substring(parenIndex);
                             name = name.substring(0, parenIndex);
                         }
-                        
+
                         // Clean up Rust name if it has extra path info but keep simple
                         name = name.trim();
-                        
+
                         console.log(`[SemanticAnalyzer] Found simple decorator: ${name} at line ${lineNumber}`);
                         decorators.push({
                             name,
@@ -817,7 +812,7 @@ export class SemanticAnalyzer {
      * 
      * This was impossible with regex due to nested brackets and complex constraints.
      */
-    async extractGenerics(document: vscode.TextDocument): Promise<GenericInfo[]> {
+    async extractGenerics(document: vscode.TextDocument, tree?: any): Promise<GenericInfo[]> {
         const generics: GenericInfo[] = [];
         const language = document.languageId;
 
@@ -828,11 +823,10 @@ export class SemanticAnalyzer {
 
         try {
             const code = document.getText();
-            const tree = await this.treeSitterService.parseWasm(code, language);
-            
             if (!tree) {
-                return generics;
+                tree = await this.treeSitterService.parseWasm(code, language);
             }
+            if (!tree) return generics;
 
             // Get generics query for this language
             const queries = this.treeSitterService.getLanguageQueries(language);
@@ -864,7 +858,7 @@ export class SemanticAnalyzer {
                     else if (capture.name === 'generic') {
                         const lineNumber = capture.node.startPosition.row;
                         const text = capture.node.text.trim();
-                        
+
                         // Matches "T" or "T extends U"
                         // Simple regex to split name and constraint
                         // Assume first word is name
@@ -887,5 +881,47 @@ export class SemanticAnalyzer {
         }
 
         return generics;
+    }
+
+    /**
+     * Extract all semantic information in a single pass (optimized performance)
+     */
+    async extractAllSemanticInfo(document: vscode.TextDocument) {
+        const language = document.languageId;
+        const code = document.getText();
+
+        // Parse once if supported
+        const tree = this.treeSitterService.isSupported(language)
+            ? await this.treeSitterService.parseWasm(code, language)
+            : undefined;
+
+        // Run Tree-sitter based extractions in parallel with the same tree
+        const [imports, functions, classes, interfaces, decorators, generics] = await Promise.all([
+            this.extractImportsEnhanced(document, tree),
+            this.extractFunctionsEnhanced(document, tree),
+            this.extractClassesEnhanced(document, tree),
+            this.extractInterfacesEnhanced(document, tree),
+            this.extractDecorators(document, tree),
+            this.extractGenerics(document, tree)
+        ]);
+
+        // Run non-Tree-sitter or special extractions
+        const [types, variables, projectConfig] = await Promise.all([
+            this.extractTypesEnhanced(document),
+            this.extractVariablesEnhanced(document),
+            this.getProjectConfig(document.uri)
+        ]);
+
+        return {
+            imports,
+            functions,
+            classes,
+            interfaces,
+            types,
+            variables,
+            projectConfig,
+            decorators,
+            generics
+        };
     }
 }

@@ -32,6 +32,7 @@ import { ContextOptimizer } from './context-optimizer';
 import { StateManager } from '@inline/storage';
 import { ContextWindowBuilder } from './builders/context-window-builder';
 import { AdaptiveContextManager, ModelSize } from './adaptive-context-manager';
+import { ContextFileManager } from './context-file-manager';
 
 
 
@@ -110,7 +111,8 @@ export class ContextEngine {
     private contextOptimizer: ContextOptimizer;
     private stateManager: StateManager | null = null;
     private contextWindowBuilder: ContextWindowBuilder | null = null;
-    private repoMapBuilder: RepoMapBuilder; // NEW
+    private repoMapBuilder: RepoMapBuilder;
+    private contextFileManager: ContextFileManager;
 
     // Adaptive context support
     private currentModelSize: ModelSize = ModelSize.SMALL;
@@ -121,7 +123,8 @@ export class ContextEngine {
         this.semanticAnalyzer = new SemanticAnalyzer();
         this.contextAnalyzer = new ContextAnalyzer();
         this.contextOptimizer = new ContextOptimizer();
-        this.repoMapBuilder = new RepoMapBuilder(); // NEW
+        this.repoMapBuilder = new RepoMapBuilder();
+        this.contextFileManager = new ContextFileManager();
     }
 
     /**
@@ -226,18 +229,11 @@ export class ContextEngine {
             );
         }
 
-        const cursorRules = await this.withTimeout(
-            this.loadCursorRules(document.uri),
-            50,
-            undefined
-        );
-
-        // Load .inline context files
-        const inlineContext = await this.withTimeout(
-            this.loadInlineContext(document.uri),
-            50,
-            undefined
-        );
+        // 2. Parallel Header Context Extraction (Cursor Rules & .inline folder)
+        const [cursorRules, inlineContext] = await Promise.all([
+            this.withTimeout(this.loadCursorRules(document.uri), 50, undefined),
+            this.withTimeout(this.loadInlineContext(document.uri), 80, undefined)
+        ]);
 
         let imports: unknown[] = [];
         let functions: unknown[] = [];
@@ -251,111 +247,75 @@ export class ContextEngine {
         let generics: GenericInfo[] = [];
 
         if (!isLargeFile) {
-            // Run enhanced extractions in parallel using semanticAnalyzer
-            const results = await Promise.all([
-                this.semanticAnalyzer.extractImportsEnhanced(document),
-                this.semanticAnalyzer.extractFunctionsEnhanced(document),
-                this.semanticAnalyzer.extractClassesEnhanced(document),
-                this.semanticAnalyzer.extractInterfacesEnhanced(document),
-                this.semanticAnalyzer.extractTypesEnhanced(document),
-                this.semanticAnalyzer.extractVariablesEnhanced(document),
-                Promise.resolve(this.extractComments(document)),
-                this.semanticAnalyzer.getProjectConfig(document.uri),
-                // NEW: Tree-sitter powered extractions
-                this.semanticAnalyzer.extractDecorators(document),
-                this.semanticAnalyzer.extractGenerics(document)
-            ]);
+            // Run enhanced extractions in a single pass (optimized)
+            const semanticInfo = await this.semanticAnalyzer.extractAllSemanticInfo(document);
 
-            [imports, functions, classes, interfaces, types, variables, comments, projectConfig, decorators, generics] = results;
+            imports = semanticInfo.imports;
+            functions = semanticInfo.functions;
+            classes = semanticInfo.classes;
+            interfaces = semanticInfo.interfaces;
+            types = semanticInfo.types;
+            variables = semanticInfo.variables;
+            projectConfig = semanticInfo.projectConfig;
+            decorators = semanticInfo.decorators;
+            generics = semanticInfo.generics;
+            comments = this.extractComments(document);
         } else {
             console.log(`[ContextEngine] ⚠️ Large file detected (${(text.length / 1024).toFixed(1)}KB), skipping deep analysis`);
-            // Fallback to basic regex for essential items only
             imports = this.extractImports(document);
         }
 
-        // Build symbol table using VS Code's symbol provider
-        const symbolTable = await this.semanticAnalyzer.buildSymbolTable(document);
-
-        // Detect cursor intent
-        const cursorIntent = this.semanticAnalyzer.detectCursorIntent(document, position, prefix, suffix);
-
-        // Analyze current scope
-        const currentScope = this.semanticAnalyzer.analyzeCurrentScope(document, position, functions as FunctionInfo[], classes as ClassInfo[]);
-
-        // Get project configuration
-        projectConfig = await this.semanticAnalyzer.getProjectConfig(document.uri);
-
-        // Detect coding patterns and style
-        const styleGuide = this.semanticAnalyzer.detectStyleGuide(text);
-
-        // Multi-file context analysis (only if enabled and not a large file)
-        let dependencies: DependencyInfo[] = [];
-        let relatedCode: RelatedCodeBlock[] = [];
-        let codingPatterns: CodingPattern[] = [];
-
+        // 3. Parallel Specialized Context
         const config = vscode.workspace.getConfiguration('inline');
         const enableMultiFileAnalysis = config.get<boolean>('context.enableMultiFileAnalysis', true);
 
-        if (enableMultiFileAnalysis && !isLargeFile && imports.length > 0) {
-            try {
-                // Build dependency graph
-                dependencies = await this.withTimeout(
-                    this.contextAnalyzer.buildDependencyGraph(document.uri, imports as ImportInfo[]),
-                    100,
-                    []
-                );
+        const specializedResults = await Promise.all([
+            this.semanticAnalyzer.buildSymbolTable(document),
+            this.semanticAnalyzer.getProjectConfig(document.uri),
+            Promise.resolve(this.semanticAnalyzer.detectStyleGuide(text)),
+            // Multi-file analysis if enabled
+            (enableMultiFileAnalysis && !isLargeFile && (imports as ImportInfo[]).length > 0)
+                ? this.withTimeout(this.contextAnalyzer.buildDependencyGraph(document.uri, imports as ImportInfo[]), 100, [])
+                : Promise.resolve([]),
+            // Repo Map (NEW)
+            (!isLargeFile)
+                ? this.withTimeout(this.repoMapBuilder.build(vscode.workspace.getWorkspaceFolder(document.uri)!), 500, undefined)
+                : Promise.resolve(undefined)
+        ]);
 
-                // Find similar code (based on cursor intent)
-                if (cursorIntent && cursorIntent.type === 'comment_to_code') {
-                    const codeContext = prefix.substring(Math.max(0, prefix.length - 200));
-                    relatedCode = await this.withTimeout(
-                        this.contextAnalyzer.findSimilarCode(
-                            codeContext,
-                            document.languageId,
-                            vscode.workspace.getWorkspaceFolder(document.uri)!
-                        ),
-                        150,
-                        []
-                    );
-                }
+        const [symbolTable, projectConfigRes, styleGuide, dependencies, repoMap] = specializedResults;
+        projectConfig = projectConfigRes; // Update from parallel call
 
-                // Detect coding patterns (cache for project)
-                const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-                if (workspaceFolder && !this.projectPatterns.has(workspaceFolder.name)) {
-                    const files = await vscode.workspace.findFiles(
-                        new vscode.RelativePattern(workspaceFolder, '**/*.{ts,tsx,js,jsx}'),
+        // Detect cursor intent and scope
+        const cursorIntent = this.semanticAnalyzer.detectCursorIntent(document, position, prefix, suffix);
+        const currentScope = this.semanticAnalyzer.analyzeCurrentScope(document, position, functions as FunctionInfo[], classes as ClassInfo[]);
+
+        // Find similar code and coding patterns
+        let relatedCode: RelatedCodeBlock[] = [];
+        let codingPatterns: CodingPattern[] = [];
+
+        if (enableMultiFileAnalysis && !isLargeFile && (imports as ImportInfo[]).length > 0) {
+            const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+            const patternsKey = workspaceFolder ? workspaceFolder.name : null;
+
+            const extraResults = await Promise.all([
+                (cursorIntent && cursorIntent.type === 'comment_to_code')
+                    ? this.withTimeout(this.contextAnalyzer.findSimilarCode(
+                        prefix.substring(Math.max(0, prefix.length - 200)),
+                        document.languageId,
+                        workspaceFolder!
+                    ), 150, [])
+                    : Promise.resolve([]),
+                (patternsKey && !this.projectPatterns.has(patternsKey))
+                    ? vscode.workspace.findFiles(
+                        new vscode.RelativePattern(workspaceFolder!, '**/*.{ts,tsx,js,jsx}'),
                         '**/node_modules/**',
                         50
-                    );
+                    ).then(files => this.withTimeout(this.contextAnalyzer.detectCodingPatterns(files), 200, []))
+                    : Promise.resolve([])
+            ]);
 
-                    codingPatterns = await this.withTimeout(
-                        this.contextAnalyzer.detectCodingPatterns(files),
-                        200,
-                        []
-                    );
-                }
-            } catch (error) {
-                console.warn('[ContextEngine] Multi-file analysis failed:', error);
-            }
-        }
-
-        // NEW: Generate Repo Map if appropriate (async)
-        // Only for non-large files and if enabled by config/adaptive context
-        let repoMap: string | undefined;
-        try {
-            const adaptiveConfig = AdaptiveContextManager.getContextConfig(this.currentModelSize);
-            // Assuming we'd add 'includeRepoMap' to adaptive config later, for now we use 'includeRelatedFiles' as proxy
-            // or just always do it for now to test.
-            const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-            if (workspaceFolder && !isLargeFile) {
-                repoMap = await this.withTimeout(
-                    this.repoMapBuilder.build(workspaceFolder),
-                    500, // 500ms timeout for map generation
-                    undefined
-                );
-            }
-        } catch (e) {
-            console.error('[ContextEngine] Failed to generate repo map', e);
+            [relatedCode, codingPatterns] = extraResults;
         }
 
         const context: CodeContext = {
@@ -439,18 +399,16 @@ export class ContextEngine {
     }
 
     /**
-     * Load context from .inline folder
+     * Load context from .inline folder (full support)
      */
     private async loadInlineContext(uri: vscode.Uri): Promise<string | undefined> {
         const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri);
         if (!workspaceFolder) return undefined;
 
         try {
-            const inlineContextUri = vscode.Uri.joinPath(workspaceFolder.uri, '.inline', 'context.md');
-            await vscode.workspace.fs.stat(inlineContextUri);
-            const content = await vscode.workspace.fs.readFile(inlineContextUri);
-            return new TextDecoder().decode(content);
-        } catch {
+            return await this.contextFileManager.loadContextFiles(workspaceFolder.uri);
+        } catch (error) {
+            console.error('[ContextEngine] Failed to load .inline context:', error);
             return undefined;
         }
     }
@@ -718,8 +676,17 @@ export class ContextEngine {
     private buildTypeContext(context: CodeContext, commentPrefix: string, maxTypes: number = 5): string {
         let section = `${commentPrefix} ═══ TYPE DEFINITIONS ═══\n`;
 
+        // Rank symbols by proximity to cursor or appearance in prefix
+        const rankSymbol = (name: string) => {
+            let score = 0;
+            if (context.prefix.includes(name)) score += 10;
+            if (context.suffix.includes(name)) score += 5;
+            return score;
+        };
+
         // Add interfaces (adaptive limit)
-        const topInterfaces = context.interfaces.slice(0, Math.min(maxTypes, 3));
+        const rankedInterfaces = [...context.interfaces].sort((a, b) => rankSymbol(b.name) - rankSymbol(a.name));
+        const topInterfaces = rankedInterfaces.slice(0, Math.min(maxTypes, 3));
         if (topInterfaces.length > 0) {
             section += `${commentPrefix} Interfaces:\n`;
             topInterfaces.forEach(iface => {
@@ -732,7 +699,8 @@ export class ContextEngine {
         }
 
         // Add type aliases (adaptive limit)
-        const topTypes = context.types.slice(0, maxTypes);
+        const rankedTypes = [...context.types].sort((a, b) => rankSymbol(b.name) - rankSymbol(a.name));
+        const topTypes = rankedTypes.slice(0, maxTypes);
         if (topTypes.length > 0) {
             section += `${commentPrefix} Types:\n`;
             topTypes.forEach(type => {
@@ -750,8 +718,18 @@ export class ContextEngine {
     private buildFunctionContext(context: CodeContext, commentPrefix: string, maxFunctions: number = 5): string {
         let section = `${commentPrefix} ═══ AVAILABLE FUNCTIONS ═══\n`;
 
+        // Rank by usage in context or proximity
+        const rankSymbol = (name: string) => {
+            let score = 0;
+            if (context.prefix.includes(name)) score += 10;
+            if (context.suffix.includes(name)) score += 5;
+            return score;
+        };
+
         // Add function signatures (adaptive limit)
-        const topFunctions = context.functions.slice(0, maxFunctions);
+        const rankedFunctions = [...context.functions].sort((a, b) => rankSymbol(b.name) - rankSymbol(a.name));
+        const topFunctions = rankedFunctions.slice(0, maxFunctions);
+
         topFunctions.forEach(func => {
             section += `${func.isAsync ? 'async ' : ''}function ${func.name}(`;
             section += func.parameters.map(p =>
