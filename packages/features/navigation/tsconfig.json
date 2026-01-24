@@ -2,7 +2,8 @@
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist",
-    "composite": false,
+    "rootDir": "./src",
+    "composite": true,
     "lib": [
       "ES2020",
       "DOM"

@@ -12,15 +12,15 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { SemanticAnalyzer, LanguageConfigService } from '@inline/language';
-import { 
-    DecoratorInfo, GenericInfo, 
+import {
+    DecoratorInfo, GenericInfo,
     EditHistory, CursorIntent, ProjectConfig, CodingPattern, StyleGuide, CodeContext, RelatedCodeBlock,
     FunctionInfo, ImportInfo, SymbolInfo, TypeInfo, InterfaceInfo, ClassInfo, ScopeInfo, DependencyInfo, VariableInfo,
     ParameterInfo, PropertyInfo
 } from '@inline/shared';
 
 // Re-export common types for internal usage
-export { 
+export {
     DecoratorInfo, GenericInfo,
     EditHistory, CursorIntent, ProjectConfig, CodingPattern, StyleGuide, CodeContext, RelatedCodeBlock,
     FunctionInfo, ImportInfo, SymbolInfo, TypeInfo, InterfaceInfo, ClassInfo, ScopeInfo, DependencyInfo, VariableInfo,
@@ -90,6 +90,8 @@ export const FIM_TEMPLATES: Record<string, FIMTemplate> = {
     'default': { prefix: '<|fim_prefix|>', suffix: '<|fim_suffix|>', middle: '<|fim_middle|>' }
 };
 
+import { RepoMapBuilder } from './builders/repo-map-builder'; // NEW
+
 /**
  * Main context engine for intelligent code analysis and context gathering.
  *
@@ -108,6 +110,7 @@ export class ContextEngine {
     private contextOptimizer: ContextOptimizer;
     private stateManager: StateManager | null = null;
     private contextWindowBuilder: ContextWindowBuilder | null = null;
+    private repoMapBuilder: RepoMapBuilder; // NEW
 
     // Adaptive context support
     private currentModelSize: ModelSize = ModelSize.SMALL;
@@ -118,6 +121,7 @@ export class ContextEngine {
         this.semanticAnalyzer = new SemanticAnalyzer();
         this.contextAnalyzer = new ContextAnalyzer();
         this.contextOptimizer = new ContextOptimizer();
+        this.repoMapBuilder = new RepoMapBuilder(); // NEW
     }
 
     /**
@@ -228,6 +232,13 @@ export class ContextEngine {
             undefined
         );
 
+        // Load .inline context files
+        const inlineContext = await this.withTimeout(
+            this.loadInlineContext(document.uri),
+            50,
+            undefined
+        );
+
         let imports: unknown[] = [];
         let functions: unknown[] = [];
         let classes: unknown[] = [];
@@ -257,7 +268,7 @@ export class ContextEngine {
 
             [imports, functions, classes, interfaces, types, variables, comments, projectConfig, decorators, generics] = results;
         } else {
-            console.log(`[ContextEngine] ⚠️ Large file detected (${(text.length/1024).toFixed(1)}KB), skipping deep analysis`);
+            console.log(`[ContextEngine] ⚠️ Large file detected (${(text.length / 1024).toFixed(1)}KB), skipping deep analysis`);
             // Fallback to basic regex for essential items only
             imports = this.extractImports(document);
         }
@@ -328,6 +339,25 @@ export class ContextEngine {
             }
         }
 
+        // NEW: Generate Repo Map if appropriate (async)
+        // Only for non-large files and if enabled by config/adaptive context
+        let repoMap: string | undefined;
+        try {
+            const adaptiveConfig = AdaptiveContextManager.getContextConfig(this.currentModelSize);
+            // Assuming we'd add 'includeRepoMap' to adaptive config later, for now we use 'includeRelatedFiles' as proxy
+            // or just always do it for now to test.
+            const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+            if (workspaceFolder && !isLargeFile) {
+                repoMap = await this.withTimeout(
+                    this.repoMapBuilder.build(workspaceFolder),
+                    500, // 500ms timeout for map generation
+                    undefined
+                );
+            }
+        } catch (e) {
+            console.error('[ContextEngine] Failed to generate repo map', e);
+        }
+
         const context: CodeContext = {
             // Basic context
             prefix,
@@ -362,10 +392,12 @@ export class ContextEngine {
             relatedCode,
             recentEdits,
             cursorIntent,
+            repoMap, // NEW
 
             // Legacy fields
             comments,
-            cursorRules
+            cursorRules,
+            inlineContext // NEW: .inline folder context
         };
 
         return context;
@@ -403,6 +435,23 @@ export class ContextEngine {
             } catch {
                 return undefined;
             }
+        }
+    }
+
+    /**
+     * Load context from .inline folder
+     */
+    private async loadInlineContext(uri: vscode.Uri): Promise<string | undefined> {
+        const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri);
+        if (!workspaceFolder) return undefined;
+
+        try {
+            const inlineContextUri = vscode.Uri.joinPath(workspaceFolder.uri, '.inline', 'context.md');
+            await vscode.workspace.fs.stat(inlineContextUri);
+            const content = await vscode.workspace.fs.readFile(inlineContextUri);
+            return new TextDecoder().decode(content);
+        } catch {
+            return undefined;
         }
     }
 
@@ -461,7 +510,7 @@ export class ContextEngine {
         const patterns = LanguageConfigService.getInstance().getPatterns(document.languageId);
 
         if (patterns && patterns.classes) {
-             for (const patternString of patterns.classes) {
+            for (const patternString of patterns.classes) {
                 try {
                     const regex = new RegExp(patternString, 'gm');
                     const matches = text.match(regex);
@@ -483,7 +532,7 @@ export class ContextEngine {
         const patterns = LanguageConfigService.getInstance().getPatterns(document.languageId);
 
         if (patterns && patterns.comments) {
-             for (const patternString of patterns.comments) {
+            for (const patternString of patterns.comments) {
                 try {
                     const regex = new RegExp(patternString, 'gm');
                     const matches = text.match(regex);
@@ -508,7 +557,7 @@ export class ContextEngine {
                 const text = editor.document.getText();
                 // Simple heuristic: Take first 500 chars as context overlap
                 if (text.length > 0) {
-                     edits.push(`// File: ${path.basename(editor.document.fileName)}\n${text.substring(0, 500)}...`);
+                    edits.push(`// File: ${path.basename(editor.document.fileName)}\n${text.substring(0, 500)}...`);
                 }
             }
         }
@@ -521,7 +570,7 @@ export class ContextEngine {
         // "Universal" Support: Allow user to define custom tokens
         if (templateId === 'custom') {
             const config = vscode.workspace.getConfiguration('inline');
-            const customFim = config.get<{prefix: string, suffix: string, middle: string}>('fim');
+            const customFim = config.get<{ prefix: string, suffix: string, middle: string }>('fim');
             if (customFim && customFim.prefix) {
                 template = customFim;
             } else {
@@ -535,7 +584,7 @@ export class ContextEngine {
         // Mistral / Codestral Special Case
         // Format: [SUFFIX]suffix[PREFIX]prefix
         if (templateId === 'codestral') {
-             return `${template.prefix}${context.suffix}${template.suffix}${context.prefix}`;
+            return `${template.prefix}${context.suffix}${template.suffix}${context.prefix}`;
         }
 
         const fimPrefix = template.prefix;
@@ -572,8 +621,8 @@ export class ContextEngine {
         // === SECTION 2: Type Definitions ===
         if (adaptiveConfig.includeTypeDefinitions &&
             (context.cursorIntent?.type === 'type_annotation' ||
-             context.cursorIntent?.type === 'variable_declaration' ||
-             context.types?.length > 0 || context.interfaces?.length > 0)) {
+                context.cursorIntent?.type === 'variable_declaration' ||
+                context.types?.length > 0 || context.interfaces?.length > 0)) {
             header += this.buildTypeContext(context, commentPrefix, adaptiveConfig.maxTypes);
         }
 
@@ -603,7 +652,37 @@ export class ContextEngine {
             header += this.buildRelatedFilesContext(context, commentPrefix, adaptiveConfig.maxRelatedFiles);
         }
 
-        // === SECTION 8: Main Code Context ===
+        // === SECTION 8: Repo Map Context (NEW) ===
+        if (context.repoMap) {
+            header += `${commentPrefix} ═══ REPOSITORY MAP ═══\n`;
+            // Add comment prefix to each line of the map
+            const mapLines = context.repoMap.split('\n');
+            const maxLines = 50; // Safety limit
+            mapLines.slice(0, maxLines).forEach(line => {
+                header += `${commentPrefix} ${line}\n`;
+            });
+            if (mapLines.length > maxLines) {
+                header += `${commentPrefix} ... (truncated)\n`;
+            }
+            header += '\n';
+        }
+
+        // === SECTION 9: .inline Context (NEW) ===
+        if (context.inlineContext) {
+            header += `${commentPrefix} ═══ PROJECT CONTEXT (.inline) ═══\n`;
+            // Add inline context (limit to 100 lines)
+            const contextLines = context.inlineContext.split('\n');
+            const maxLines = 100;
+            contextLines.slice(0, maxLines).forEach(line => {
+                header += `${commentPrefix} ${line}\n`;
+            });
+            if (contextLines.length > maxLines) {
+                header += `${commentPrefix} ... (truncated, see .inline/context.md for full context)\n`;
+            }
+            header += '\n';
+        }
+
+        // === SECTION 10: Main Code Context ===
         header += '\n' + context.prefix;
 
         return header;
@@ -1004,7 +1083,7 @@ export class ContextEngine {
         } else {
             const lastNewline = text.lastIndexOf('\n');
             if (lastNewline !== -1 && text.length - lastNewline < 100) {
-                 return text.substring(0, lastNewline);
+                return text.substring(0, lastNewline);
             }
         }
         return text;

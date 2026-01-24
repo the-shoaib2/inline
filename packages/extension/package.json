@@ -3,6 +3,10 @@
   "displayName": "Inline - Offline AI Code Completion",
   "description": "Privacy-first offline code completion powered by local AI models. Works completely offline with no internet required.",
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/the-shoaib2/inline.git"
+  },
   "publisher": "inline",
   "engines": {
     "vscode": "^1.80.0"
@@ -34,6 +38,11 @@
     "onLanguage:cpp",
     "onLanguage:go"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -53,6 +62,38 @@
         }
       ]
     },
+    "commands": [
+      {
+        "command": "inline.openModelManager",
+        "title": "Open Model Manager",
+        "category": "Inline"
+      },
+      {
+        "command": "inline.toggleOfflineMode",
+        "title": "Toggle Offline Mode",
+        "category": "Inline"
+      },
+      {
+        "command": "inline.clearCache",
+        "title": "Clear Completion Cache",
+        "category": "Inline"
+      },
+      {
+        "command": "inline.regenerateContext",
+        "title": "Regenerate Project Context",
+        "category": "Inline"
+      },
+      {
+        "command": "inline.openContextFile",
+        "title": "Open .inline/context.md",
+        "category": "Inline"
+      },
+      {
+        "command": "inline.addCustomContext",
+        "title": "Add Custom Context",
+        "category": "Inline"
+      }
+    ],
     "configuration": {
       "title": "Inline",
       "properties": {
@@ -197,6 +238,70 @@
                 "type": "boolean"
               }
             }
+          }
+        },
+        "inline.maxTokens": {
+          "type": "number",
+          "default": 300,
+          "minimum": 32,
+          "maximum": 2048,
+          "description": "Maximum number of tokens to generate per suggestion (increase for longer completions)"
+        },
+        "inline.maxCompletionLines": {
+          "type": "number",
+          "default": 60,
+          "minimum": 5,
+          "maximum": 500,
+          "description": "Maximum number of lines to generate (increase for whole-function completion)"
+        },
+        "inline.context.autoGenerate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Auto-generate .inline/context.md on extension activation"
+        },
+        "inline.context.scanDepth": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Maximum folder depth to scan for project analysis"
+        },
+        "inline.context.maxFiles": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 10000,
+          "description": "Maximum files to scan during context generation"
+        },
+        "inline.context.includePatterns": {
+          "type": "array",
+          "default": [
+            "**/*.ts",
+            "**/*.js",
+            "**/*.tsx",
+            "**/*.jsx",
+            "**/*.py",
+            "**/*.java",
+            "**/*.go",
+            "**/*.rs"
+          ],
+          "description": "File patterns to include in workspace scan",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inline.context.excludePatterns": {
+          "type": "array",
+          "default": [
+            "**/node_modules/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/.git/**",
+            "**/out/**"
+          ],
+          "description": "File patterns to exclude from workspace scan",
+          "items": {
+            "type": "string"
           }
         }
       }

@@ -24,6 +24,7 @@ export interface Settings {
     autoOffline?: boolean;
     resourceMonitoring?: boolean;
     modelWarmup?: boolean;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     [key: string]: any;
 }
 

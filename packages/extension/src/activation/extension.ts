@@ -1,7 +1,4 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
-import * as os from 'os';
-import * as fs from 'fs';
 
 // New modular package imports
 import { InlineCompletionProvider, InlineCodeActionProvider, InlineHoverProvider, AICommandsProvider } from '@inline/completion';
@@ -12,7 +9,16 @@ import { NetworkDetector, NetworkConfig } from '@inline/shared';
 import { ResourceManager, Logger, ConfigManager, ErrorHandler, TelemetryManager } from '@inline/shared';
 import { LanguageConfigService, CompilationManager, BuildStateTracker, TriggerEngine, CompilationSuggestionProvider, DependencyChecker } from '@inline/language';
 import { EventTrackingManager, createEventTrackingManager } from '@inline/events';
-import { FeatureRegistry, FEATURE_REGISTRY } from '@inline/core';
+import { FEATURE_REGISTRY } from '@inline/core';
+
+import { registerCommands } from '../commands/register';
+import {
+    DELAY_MODEL_WARMUP,
+    DELAY_PERFORMANCE_TUNING,
+    DELAY_NETWORK_MONITOR_START,
+    INTERVAL_CACHE_UPDATE,
+    TIMEOUT_CONTEXT_GENERATION
+} from '../constants';
 
 /**
  * VSCode extension entry point and lifecycle management.
@@ -44,7 +50,6 @@ let buildStateTracker: BuildStateTracker;
 let triggerEngine: TriggerEngine;
 let compilationSuggestionProvider: CompilationSuggestionProvider;
 let dependencyChecker: DependencyChecker;
-// let featureTracker: FeatureTracker;
 
 /**
  * Extension activation - initializes all components and services.
@@ -73,6 +78,9 @@ export async function activate(context: vscode.ExtensionContext) {
             return originalEmitWarning.call(process, warning, ...args);
         };
 
+        // Initialize error handler first to catch any startup errors
+        errorHandler = ErrorHandler.getInstance();
+
         // Configure network settings first for offline detection
         NetworkConfig.configure();
 
@@ -80,28 +88,29 @@ export async function activate(context: vscode.ExtensionContext) {
         LanguageConfigService.getInstance().initialize(context);
 
         // Initialize Tree-sitter for accurate AST parsing
-        const { TreeSitterService } = await import('@inline/language/parsers/tree-sitter-service');
+        const { TreeSitterService } = await import('@inline/language');
         const treeSitterService = TreeSitterService.getInstance();
         try {
             await treeSitterService.initialize(context);
         } catch (error) {
-            logger?.warn('Tree-sitter initialization failed, falling back to regex');
+            // logger not initialized yet, use console
+            console.warn('Tree-sitter initialization failed, falling back to regex', error);
         }
 
         // Initialize navigation features (Go to Definition, Find References, Rename Symbol)
-        const { initializeNavigationFeatures } = await import('@inline/extension/features/navigation-init');
-        try {
-            await initializeNavigationFeatures(context, treeSitterService);
-            logger.info('Navigation features initialized');
-        } catch (error) {
-            logger?.warn('Navigation features initialization failed', error as Error);
-        }
+        const { initializeNavigationFeatures } = await import('../features/navigation-init');
 
         // Initialize core services
         logger = new Logger('Inline');
         logger.info('Activating Inline extension...');
 
-        errorHandler = ErrorHandler.getInstance();
+        try {
+            await initializeNavigationFeatures(context, treeSitterService);
+            logger.info('Navigation features initialized');
+        } catch (error) {
+            logger.warn('Navigation features initialization failed', error as Error);
+        }
+
         telemetryManager = new TelemetryManager();
         telemetryManager.trackEvent('extension_activated');
 
@@ -111,7 +120,7 @@ export async function activate(context: vscode.ExtensionContext) {
         // Performance tuning deferred to avoid blocking startup
         setTimeout(() => {
             PerformanceTuner.tune().catch(err => logger?.error('Performance tuning failed', err));
-        }, 5000);
+        }, DELAY_PERFORMANCE_TUNING);
 
         // Initialize core components
         cacheManager = new CacheManager(context);
@@ -156,9 +165,16 @@ export async function activate(context: vscode.ExtensionContext) {
         );
         context.subscriptions.push(provider);
 
+        // Register acceptance tracking command
+        context.subscriptions.push(
+            vscode.commands.registerCommand('inline.suggestionAccepted', (suggestionId: string) => {
+                completionProvider.handleSuggestionAccepted(suggestionId);
+            })
+        );
+
         // Code action provider for AI suggestions
-        new InlineCodeActionProvider(modelManager);
-        // Note: provider registered but not stored - unused variable removed
+        await new InlineCodeActionProvider(modelManager);
+
 
         // Hover provider for enhanced documentation
         const hoverProvider = new InlineHoverProvider();
@@ -185,6 +201,69 @@ export async function activate(context: vscode.ExtensionContext) {
 
         logger.info('Event tracking system integrated with completion provider');
         completionProvider.setAIContextTracker(eventTrackingManager.getAIContextTracker());
+
+        // Initialize .inline context system for project-specific context
+        const { ContextFileManager, WorkspaceScanner } = await import('@inline/context');
+        const { ContextCommands } = await import('../commands/context-commands');
+
+        const contextFileManager = new ContextFileManager();
+        const workspaceScanner = new WorkspaceScanner();
+        const contextCommands = new ContextCommands(contextFileManager, workspaceScanner);
+
+        // Register context commands immediately
+        contextCommands.registerCommands(context);
+        logger.info('.inline context commands registered');
+
+        // Auto-generate context on activation (if enabled)
+        const contextConfig = vscode.workspace.getConfiguration('inline.context');
+        const autoGenerate = contextConfig.get<boolean>('autoGenerate', true);
+
+        if (autoGenerate && vscode.workspace.workspaceFolders) {
+            // OPTIMIZATION: Create folders immediately (no delay)
+            const folderCreationPromises = (vscode.workspace.workspaceFolders || []).map(workspace =>
+                contextFileManager.initializeContextFolder(workspace.uri)
+            );
+
+            // Create all folders in parallel immediately
+            Promise.all(folderCreationPromises).then(() => {
+                logger.info('.inline folders created');
+            }).catch(err => {
+                logger.warn('Failed to create some .inline folders:', err);
+            });
+
+            // OPTIMIZATION: Minimal delay for context generation (100ms instead of 500ms)
+            setTimeout(() => {
+                // Process all workspaces in parallel for maximum speed
+                const initPromises = (vscode.workspace.workspaceFolders || []).map(async (workspace) => {
+                    try {
+                        logger.info(`Generating context for: ${workspace.name}`);
+
+                        // Scan and generate context in parallel
+                        const projectContext = await workspaceScanner.scanWorkspace(workspace.uri);
+                        await contextFileManager.generateContextFile(workspace.uri, projectContext);
+
+                        // Watch for changes
+                        contextFileManager.watchContextFiles(workspace.uri);
+
+                        logger.info(`✓ Context ready for ${workspace.name}`);
+                    } catch (error) {
+                        logger.warn(`Failed to generate context for ${workspace.name}:`, error as Error);
+                    }
+                });
+
+                // Wait for all workspaces to complete
+                Promise.all(initPromises).then(() => {
+                    logger.info('✓ All contexts initialized');
+                }).catch(err => {
+                    logger.warn('Some contexts failed to initialize:', err);
+                });
+            }, TIMEOUT_CONTEXT_GENERATION);
+        }
+
+        // Cleanup context file manager on deactivation
+        context.subscriptions.push({
+            dispose: () => contextFileManager.dispose()
+        });
 
         // Initialize compilation features for build integration
         compilationManager = new CompilationManager();
@@ -223,13 +302,21 @@ export async function activate(context: vscode.ExtensionContext) {
         context.subscriptions.push(dependencyChecker);
 
         // Initialize feature tracking for analytics
-        // featureTracker = new FeatureTracker(context);
-        // FEATURE_REGISTRY.forEach(feature => featureTracker.registerFeature(feature));
         logger.info('Registered Features:', FEATURE_REGISTRY.map(f => f.name).join(', '));
         logger.info('Feature tracker initialized with registry');
 
         // Register all extension commands
-        registerCommands(context, modelManager);
+        registerCommands(
+            context,
+            modelManager,
+            networkDetector,
+            statusBarManager,
+            completionProvider,
+            telemetryManager,
+            logger,
+            errorHandler,
+            eventTrackingManager
+        );
 
         // Initialize UI components
         statusBarManager.initialize();
@@ -255,7 +342,7 @@ export async function activate(context: vscode.ExtensionContext) {
                         logger.error(`Model warmup failed: ${error}`);
                     }
                 }
-            }, 2000); // Delay to not block startup
+            }, DELAY_MODEL_WARMUP);
         }
 
         // Start network monitoring asynchronously
@@ -268,7 +355,7 @@ export async function activate(context: vscode.ExtensionContext) {
                         telemetryManager.trackEvent('offline_mode_activated');
                     }
                 });
-            }, 100);
+            }, DELAY_NETWORK_MONITOR_START);
         } else {
             // Start in offline mode immediately if configured
             statusBarManager.updateStatus(true);
@@ -283,14 +370,18 @@ export async function activate(context: vscode.ExtensionContext) {
             const cacheSize = completionProvider.getCacheSize();
             const sizeMB = (cacheSize * 0.001).toFixed(1);
             statusBarManager.setCacheSize(`${sizeMB}MB`);
-        }, 10000);
+        }, INTERVAL_CACHE_UPDATE);
 
         context.subscriptions.push({
             dispose: () => clearInterval(cacheInterval)
         });
 
         logger.info('Inline extension activated successfully');
-        vscode.window.showInformationMessage('Inline is ready!');
+
+        // Suppress successful startup message in development mode
+        if (context.extensionMode !== vscode.ExtensionMode.Development) {
+            vscode.window.showInformationMessage('Inline is ready!');
+        }
 
         return {
             completionProvider,
@@ -305,227 +396,26 @@ export async function activate(context: vscode.ExtensionContext) {
 
     } catch (error) {
         const err = error as Error;
-        errorHandler.handleError(err, 'Extension Activation', true);
-        logger.error('Failed to activate extension', err);
-        telemetryManager.trackError(err, 'activation');
+        if (errorHandler) {
+            errorHandler.handleError(err, 'Extension Activation', true);
+        } else {
+            console.error('Failed to activate extension (ErrorHandler not initialized):', err);
+        }
+
+        if (logger) {
+            logger.error('Failed to activate extension', err);
+        } else {
+            console.error('Failed to activate extension (Logger not initialized):', err);
+        }
+
+        // Only track telemetry if initialized
+        if (telemetryManager) {
+            telemetryManager.trackError(err, 'activation');
+        }
+
         throw error;
     }
 }
-
-/**
- * Register all extension commands and their handlers.
- */
-function registerCommands(context: vscode.ExtensionContext, _modelManagerImplementation: ModelManager): void {
-    const commands = [
-        vscode.commands.registerCommand('inline.modelManager', () => {
-            vscode.commands.executeCommand('workbench.view.extension.inline-sidebar');
-            telemetryManager.trackEvent('model_manager_opened');
-        }),
-
-        vscode.commands.registerCommand('inline.toggleOffline', () => {
-            networkDetector.toggleOfflineMode();
-            statusBarManager.updateStatus(networkDetector.isOffline());
-            telemetryManager.trackEvent('offline_toggled', {
-                offline: networkDetector.isOffline()
-            });
-        }),
-
-        vscode.commands.registerCommand('inline.clearCache', () => {
-            completionProvider.clearCache();
-            vscode.window.showInformationMessage('Inline cache cleared');
-        }),
-
-        vscode.commands.registerCommand('inline.downloadModel', () => {
-            vscode.commands.executeCommand('workbench.view.extension.inline-sidebar');
-            telemetryManager.trackEvent('download_model_opened');
-        }),
-
-        vscode.commands.registerCommand('inline.settings', () => {
-            vscode.commands.executeCommand('workbench.action.openSettings', '@ext:inline.inline');
-            telemetryManager.trackEvent('settings_opened');
-        }),
-
-        vscode.commands.registerCommand('inline.showLogs', () => {
-            logger.show();
-        }),
-
-        vscode.commands.registerCommand('inline.showErrorLog', () => {
-            errorHandler.showErrorLog();
-        }),
-
-        vscode.commands.registerCommand('inline.showProcessInfo', async () => {
-            // await ProcessInfoDisplay.showProcessInfo();
-            telemetryManager.trackEvent('process_info_opened');
-        }),
-
-        vscode.commands.registerCommand('inline.showMetrics', async () => {
-            const report = completionProvider.getPerformanceReport();
-            const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
-            await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
-            telemetryManager.trackEvent('metrics_viewed');
-        }),
-
-        vscode.commands.registerCommand('inline.showEventStats', async () => {
-            if (eventTrackingManager) {
-                const stats = eventTrackingManager.getStatistics();
-                const report = '# Event Tracking Statistics\n\n' +
-                    '## Event Bus\n' +
-                    '- Buffer Size: ' + stats.eventBusStats.bufferSize + '/' + stats.eventBusStats.maxSize + '\n' +
-                    '- Subscriptions: ' + stats.eventBusStats.subscriptionCount + '\n\n' +
-                    '## AI Metrics\n' +
-                    '- Total Inferences: ' + stats.aiMetrics.totalInferences + '\n' +
-                    '- Total Suggestions: ' + stats.aiMetrics.totalSuggestions + '\n' +
-                    '- Accepted: ' + stats.aiMetrics.acceptedSuggestions + '\n' +
-                    '- Rejected: ' + stats.aiMetrics.rejectedSuggestions + '\n' +
-                    '- Acceptance Rate: ' + (stats.aiMetrics.acceptanceRate * 100).toFixed(1) + '%\n' +
-                    '- Avg Inference Time: ' + stats.aiMetrics.averageInferenceTime.toFixed(0) + 'ms\n' +
-                    '- Avg Confidence: ' + (stats.aiMetrics.averageConfidence * 100).toFixed(1) + '%\n\n' +
-                    '## State Info\n' +
-                    '- Open Documents: ' + stats.stateInfo.openDocuments + '\n' +
-                    '- Cursor History: ' + stats.stateInfo.cursorHistorySize + '\n' +
-                    '- Recent Edits: ' + stats.stateInfo.recentEditsSize + '\n';
-
-                const doc = await vscode.workspace.openTextDocument({ content: report, language: 'markdown' });
-                await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
-            }
-        }),
-
-        vscode.commands.registerCommand('inline.clearEventHistory', async () => {
-            if (eventTrackingManager) {
-                eventTrackingManager.clearHistory();
-                vscode.window.showInformationMessage('Event history cleared!');
-            }
-        }),
-
-        vscode.commands.registerCommand('inline.downloadFromUrl', async () => {
-            const url = await vscode.window.showInputBox({
-                prompt: 'Enter model URL (Hugging Face .gguf link)',
-                placeHolder: 'https://huggingface.co/.../model.gguf',
-                ignoreFocusOut: true
-            });
-
-            if (url) {
-                // Open webview
-                vscode.commands.executeCommand('workbench.view.extension.inline-sidebar');
-                // We rely on the user pasting the URL in the UI for now,
-                // or we could send a message if we exposed a method.
-                // Since we implemented downloadFromUrl in webview-provider,
-                // we can try to send a message to it if we had access to the instance.
-                // But webviewProvider is available here!
-
-                // Wait for view to be visible?
-                setTimeout(() => {
-                    // This is a bit hacky, ideally we'd have a clean API
-                    // But for now let's just show the view
-                }, 500);
-            }
-        }),
-
-        vscode.commands.registerCommand('inline.openModelsFolder', async () => {
-            const modelsDir = path.join(os.homedir(), '.inline', 'models');
-            if (!fs.existsSync(modelsDir)) {
-                fs.mkdirSync(modelsDir, { recursive: true });
-            }
-            await vscode.env.openExternal(vscode.Uri.file(modelsDir));
-            telemetryManager.trackEvent('models_folder_opened');
-        }),
-
-        vscode.commands.registerCommand('inline.checkForUpdates', async () => {
-            vscode.window.showInformationMessage('Checking for model updates...');
-            // Placeholder for update logic
-            setTimeout(() => {
-                vscode.window.showInformationMessage('All models are up to date.');
-            }, 1500);
-            telemetryManager.trackEvent('check_updates');
-        }),
-
-        // Feature status command removed (FeatureTracker deprecated)
-
-        // Import Management Commands
-        vscode.commands.registerCommand('inline.organizeImports', async (document?: vscode.TextDocument) => {
-            const doc = document || vscode.window.activeTextEditor?.document;
-            if (!doc) { return; }
-
-            // Code action provider registration handled separately
-
-            // Get import resolver from code action provider
-            // For now, create a new instance
-            const { ImportResolver } = await import('@inline/completion/providers/import-resolver');
-            const resolver = new ImportResolver();
-            const edits = await resolver.organizeImports(doc);
-
-            const workspaceEdit = new vscode.WorkspaceEdit();
-            edits.forEach(edit => workspaceEdit.replace(doc.uri, edit.range, edit.newText));
-            await vscode.workspace.applyEdit(workspaceEdit);
-            vscode.window.showInformationMessage('Imports organized!');
-        }),
-
-        vscode.commands.registerCommand('inline.removeUnusedImports', async (document?: vscode.TextDocument) => {
-            const doc = document || vscode.window.activeTextEditor?.document;
-            if (!doc) { return; }
-
-            const { ImportResolver } = await import('@inline/completion/providers/import-resolver');
-            const resolver = new ImportResolver();
-            const edits = await resolver.removeUnusedImports(doc);
-
-            const workspaceEdit = new vscode.WorkspaceEdit();
-            edits.forEach(edit => workspaceEdit.replace(doc.uri, edit.range, edit.newText));
-            await vscode.workspace.applyEdit(workspaceEdit);
-            vscode.window.showInformationMessage(`Removed ${edits.length} unused import(s)!`);
-        }),
-
-        vscode.commands.registerCommand('inline.addImport', async (
-            document: vscode.TextDocument,
-            symbol: string,
-            module: string,
-            isDefault: boolean
-        ) => {
-            const { ImportResolver } = await import('@inline/completion/providers/import-resolver');
-            const resolver = new ImportResolver();
-            const edit = await resolver.addImport(document, symbol, module, isDefault);
-
-            const workspaceEdit = new vscode.WorkspaceEdit();
-            workspaceEdit.replace(document.uri, edit.range, edit.newText);
-            await vscode.workspace.applyEdit(workspaceEdit);
-            vscode.window.showInformationMessage(`Added import: ${symbol}`);
-        }),
-
-        // Manual completion trigger for testing/debugging
-        vscode.commands.registerCommand('inline.completion.trigger', async () => {
-            const editor = vscode.window.activeTextEditor;
-            if (!editor) {
-                vscode.window.showWarningMessage('No active editor');
-                return;
-            }
-
-            try {
-                console.log('[INLINE] Manual completion trigger activated');
-                const items = await completionProvider.triggerCompletion(editor.document, editor.selection.active);
-
-                if (items.length > 0) {
-                    vscode.window.showInformationMessage(`Generated ${items.length} completion(s)`);
-                } else {
-                    vscode.window.showInformationMessage('No completions available');
-                }
-            } catch (error) {
-                logger.error('Manual trigger failed', error as Error);
-                vscode.window.showErrorMessage(`Completion trigger failed: ${error}`);
-            }
-        }),
-
-        // Reset completion statistics
-        vscode.commands.registerCommand('inline.resetStatistics', () => {
-            completionProvider.resetStatistics();
-            vscode.window.showInformationMessage('Statistics reset');
-            telemetryManager.trackEvent('statistics_reset');
-        }),
-
-    ];
-
-    context.subscriptions.push(...commands);
-}
-
-
 
 /**
  * Extension deactivation - cleanup resources and dispose components.

@@ -1,3 +1,4 @@
+/* eslint-disable */
 import React from 'react';
 import type { Model } from '../../types';
 import { ModelItem } from './model-item';
@@ -55,7 +56,7 @@ export const ModelList: React.FC<ModelListProps> = ({
             <div style={{ display: 'flex', gap: '10px', marginBottom: '10px', padding: '0 4px' }}>
                 <select
                     value={filter}
-                    onChange={(e) => setFilter(e.target.value as any)}
+                    onChange={(e) => setFilter(e.target.value as 'all' | 'installed' | 'notInstalled')}
                 >
                     <option value="all">All Models</option>
                     <option value="installed">Installed</option>
@@ -64,37 +65,39 @@ export const ModelList: React.FC<ModelListProps> = ({
 
                 <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
+                    onChange={(e) => setSortBy(e.target.value as 'name' | 'size')}
                 >
                     <option value="name">Name</option>
                     <option value="size">Size</option>
                 </select>
             </div>
 
-            {filteredAndSortedModels.length === 0 ? (
-                <div className="empty-state">
-                    <p style={{ color: 'var(--vscode-descriptionForeground)', textAlign: 'center', padding: '20px' }}>
-                        {filter !== 'all' ? 'No models match the current filter.' : emptyMessage}
-                    </p>
-                </div>
-            ) : (
-                <div className="model-list">
-                    {filteredAndSortedModels.map(model => (
-                        <ModelItem
-                            key={model.id}
-                            model={model}
-                            isActive={model.id === currentModelId}
-                            downloadProgress={downloadProgressMap[model.id]?.progress}
-                            downloadSpeed={downloadProgressMap[model.id]?.speed}
-                            onSelect={onSelect}
-                            onDelete={onDelete}
-                            onDownload={onDownload}
-                            onCancelDownload={onCancelDownload}
-                            onUnload={onUnload}
-                        />
-                    ))}
-                </div>
-            )}
-        </div>
+            {
+                filteredAndSortedModels.length === 0 ? (
+                    <div className="empty-state">
+                        <p style={{ color: 'var(--vscode-descriptionForeground)', textAlign: 'center', padding: '20px' }}>
+                            {filter !== 'all' ? 'No models match the current filter.' : emptyMessage}
+                        </p>
+                    </div>
+                ) : (
+                    <div className="model-list">
+                        {filteredAndSortedModels.map(model => (
+                            <ModelItem
+                                key={model.id}
+                                model={model}
+                                isActive={model.id === currentModelId}
+                                downloadProgress={downloadProgressMap[model.id]?.progress}
+                                downloadSpeed={downloadProgressMap[model.id]?.speed}
+                                onSelect={onSelect}
+                                onDelete={onDelete}
+                                onDownload={onDownload}
+                                onCancelDownload={onCancelDownload}
+                                onUnload={onUnload}
+                            />
+                        ))}
+                    </div>
+                )
+            }
+        </div >
     );
 };

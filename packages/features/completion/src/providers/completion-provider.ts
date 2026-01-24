@@ -11,6 +11,7 @@ import { SmartFilter } from '../filtering/smart-filter';
 import { DuplicationDetector } from '@inline/language';
 import { CompletionValidator } from '../generation/completion-validator';
 import { FunctionCompleter } from '../generation/function-completer';
+import { PostProcessor } from '../processing/post-processor';
 
 import { CompletionContext } from '../types';
 import { SmartCompletionEnhancer } from './smart-completion-enhancer';
@@ -111,7 +112,7 @@ class CompletionQueue {
     ): Promise<vscode.InlineCompletionItem[]> {
         // Cancel stale request
         if (this.pending) {
-             this.pending.resolve([]);
+            this.pending.resolve([]);
         }
 
         return new Promise<vscode.InlineCompletionItem[]>((resolve, reject) => {
@@ -157,7 +158,9 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     private completionValidator: CompletionValidator;
     private functionCompleter: FunctionCompleter;
     private smartCompletionEnhancer: SmartCompletionEnhancer;
+    private postProcessor: PostProcessor;
     private requestQueue: CompletionQueue = new CompletionQueue();
+    private aiContextTracker: any = null;
 
     // Multi-level caching
     private exactCache: LRUCache<string, CompletionCache> = new LRUCache(2000);
@@ -179,7 +182,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     private isStreaming: boolean = false;
 
     // Fast Cache Manager for L1/L2 caching
-    private fastCacheManager: { get(key: string): any; set(key: string, value: any): void } | null = null; 
+    private fastCacheManager: { get(key: string): any; set(key: string, value: any): void } | null = null;
 
     // Statistics tracking for webview integration
     private statistics = {
@@ -213,6 +216,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
         this.completionValidator = new CompletionValidator();
         this.functionCompleter = new FunctionCompleter();
         this.smartCompletionEnhancer = new SmartCompletionEnhancer(this.contextEngine);
+        this.postProcessor = new PostProcessor();
 
         // Enable performance monitoring based on config
         const config = vscode.workspace.getConfiguration('inline');
@@ -237,6 +241,16 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
         this.setupFeedbackLoop();
     }
 
+
+    public handleSuggestionAccepted(suggestionId: string): void {
+        this.statistics.acceptedSuggestions++;
+        // Notify tracker for reinforcement learning / feedback
+        if (this.aiContextTracker) {
+            this.aiContextTracker.emit('suggestionAccepted', suggestionId);
+        }
+        this.adjustParametersBasedOnAcceptance();
+    }
+
     private loadCacheFromDisk(): void {
         // CacheManager handles disk I/O, we just use it.
         // potentially preload hot items if needed, but CacheManager is efficient.
@@ -252,54 +266,54 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
         if (!document) {
             return [];
         }
-        
+
         if (document.isClosed) {
             return [];
         }
-        
+
         if (!position || position.line < 0 || position.character < 0) {
             return [];
         }
-        
+
         if (position.line >= document.lineCount) {
             return [];
         }
-        
+
         // FAST PATH: Check in-memory caches immediately (bypass debounce/queue for hits)
         const cacheKey = this.generateCacheKey(document, position);
         // Only check fast in-memory layers
-         const predicted = this.predictiveCache.get(cacheKey);
-         if (predicted && this.isCacheValid(predicted)) {
-             // console.log('[INLINE] ⚡ Fast Path: Predictive HIT');
-             this.statistics.cacheHits++;
-             // Emit event for tracking even on cache hit
-             let suggestionId: string | undefined;
-             const tracker = (this as any).aiContextTracker;
-              if (tracker && typeof tracker.emitSuggestionGenerated === 'function') {
-                  suggestionId = tracker.emitSuggestionGenerated(
-                      predicted.completion,
-                      1.0,
-                      0, // Instant
-                      0
-                  );
-              }
-             return [this.createCompletionItem(predicted.completion, position, suggestionId)];
-         }
-         const exact = this.exactCache.get(cacheKey);
-         if (exact && this.isCacheValid(exact)) {
-             this.statistics.cacheHits++;
-             let suggestionId: string | undefined;
-             const tracker = (this as any).aiContextTracker;
-              if (tracker && typeof tracker.emitSuggestionGenerated === 'function') {
-                  suggestionId = tracker.emitSuggestionGenerated(
-                      exact.completion,
-                      1.0,
-                      0,
-                      0
-                  );
-              }
-             return [this.createCompletionItem(exact.completion, position, suggestionId)];
-         }
+        const predicted = this.predictiveCache.get(cacheKey);
+        if (predicted && this.isCacheValid(predicted)) {
+            // console.log('[INLINE] ⚡ Fast Path: Predictive HIT');
+            this.statistics.cacheHits++;
+            // Emit event for tracking even on cache hit
+            let suggestionId: string | undefined;
+            const tracker = (this as any).aiContextTracker;
+            if (tracker && typeof tracker.emitSuggestionGenerated === 'function') {
+                suggestionId = tracker.emitSuggestionGenerated(
+                    predicted.completion,
+                    1.0,
+                    0, // Instant
+                    0
+                );
+            }
+            return [this.createCompletionItem(predicted.completion, position, suggestionId)];
+        }
+        const exact = this.exactCache.get(cacheKey);
+        if (exact && this.isCacheValid(exact)) {
+            this.statistics.cacheHits++;
+            let suggestionId: string | undefined;
+            const tracker = (this as any).aiContextTracker;
+            if (tracker && typeof tracker.emitSuggestionGenerated === 'function') {
+                suggestionId = tracker.emitSuggestionGenerated(
+                    exact.completion,
+                    1.0,
+                    0,
+                    0
+                );
+            }
+            return [this.createCompletionItem(exact.completion, position, suggestionId)];
+        }
 
         // 1. Add to queue (this implicitly cancels previous headers)
         const pendingPromise = this.requestQueue.add(document, position, context, token);
@@ -356,8 +370,8 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
         // Calculate proper range for multi-line completions
         const lines = enhancedCompletion.split('\n');
         const endLine = position.line + lines.length - 1;
-        const endCharacter = lines.length === 1 
-            ? position.character + enhancedCompletion.length 
+        const endCharacter = lines.length === 1
+            ? position.character + enhancedCompletion.length
             : lines[lines.length - 1].length;
 
         const range = new vscode.Range(
@@ -458,19 +472,23 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
             const inferenceStartTime = Date.now();
             let completion = await this.generateCompletion(enhancedContext, token, document, position);
             const inferenceTime = Date.now() - inferenceStartTime;
-            
+
             // Track model used
             const currentModel = this.modelManager.getCurrentModel();
             if (currentModel && currentModel.name !== this.statistics.lastModelUsed) {
                 this.statistics.lastModelUsed = currentModel.name;
                 this.statistics.modelsSwitched++;
             }
-            
+
             // console.log(`[INLINE] 🤖 Generated completion (${completion?.length || 0} chars):`, completion?.substring(0, 100));
 
             if (completion && completion.length > 0) {
-                // NEW: Enhance with function completer
                 const config = vscode.workspace.getConfiguration('inline');
+
+                // STEP 1: Post-process raw LLM output
+                completion = this.postProcessor.process(completion, codeContext);
+
+                // STEP 2: Enhance with function completer
                 const functionCompletionEnabled = config.get<boolean>('functionCompletion.enabled', true);
 
                 if (functionCompletionEnabled) {
@@ -736,10 +754,10 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     private generateCacheKey(document: vscode.TextDocument, position: vscode.Position): string {
         const line = document.lineAt(position.line);
         const prefix = line.text.substring(0, position.character);
-        
+
         // Include document version to invalidate on edits
         const version = document.version;
-        
+
         // Include content hash of surrounding context (3 lines before/after)
         const contextStart = Math.max(0, position.line - 3);
         const contextEnd = Math.min(document.lineCount - 1, position.line + 3);
@@ -748,7 +766,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
             contextLines.push(document.lineAt(i).text);
         }
         const contextHash = this.simpleHash(contextLines.join('\n'));
-        
+
         return `${document.uri.fsPath}:${version}:${position.line}:${contextHash}:${prefix}`;
     }
 
@@ -778,7 +796,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
                 this.statistics.acceptedSuggestions++;
                 this.adjustParametersBasedOnAcceptance();
             });
-            
+
             tracker.on('suggestionRejected', (suggestionId: string) => {
                 this.statistics.rejectedSuggestions++;
                 this.adjustParametersBasedOnAcceptance();
@@ -792,9 +810,9 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     private adjustParametersBasedOnAcceptance(): void {
         const total = this.statistics.acceptedSuggestions + this.statistics.rejectedSuggestions;
         if (total < 10) return; // Need enough data
-        
+
         const acceptanceRate = this.statistics.acceptedSuggestions / total;
-        
+
         // Low acceptance rate: increase temperature for more creative suggestions
         if (acceptanceRate < 0.3) {
             const config = vscode.workspace.getConfiguration('inline');
@@ -804,7 +822,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
                 console.log(`[INLINE] 📊 Low acceptance rate (${(acceptanceRate * 100).toFixed(1)}%), increasing temperature to ${currentTemp + 0.05}`);
             }
         }
-        
+
         // High acceptance rate: can be more aggressive with suggestions
         if (acceptanceRate > 0.7) {
             const config = vscode.workspace.getConfiguration('inline');
@@ -821,11 +839,11 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
      */
     private updateStreamingCompletion(newTokens: string): void {
         this.currentStreamingTokens += newTokens;
-        
+
         if (this.streamingCallback) {
             this.streamingCallback(this.currentStreamingTokens);
         }
-        
+
         // Trigger VS Code to refresh inline completion
         // This will cause provideInlineCompletionItems to be called again
         if (this.isStreaming && this.currentStreamingDocument && this.currentStreamingPosition) {
@@ -1008,7 +1026,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
 
         for (let i = 1; i < lines.length; i++) {
             const line = lines[i];
-            const prev = lines[i-1];
+            const prev = lines[i - 1];
             // Dedup if line is identical to previous and is significant (> 3 chars)
             if (line.trim().length > 3 && line.trim() === prev.trim()) {
                 continue;
@@ -1089,7 +1107,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
             const streamingEnabled = config.get<boolean>('streaming.enabled', true);
             const showPartial = config.get<boolean>('streaming.showPartial', true);
             const realTimeDisplay = config.get<boolean>('streaming.realTimeDisplay', true);
-            const maxLines = config.get<number>('maxCompletionLines', 5);
+            const maxLines = config.get<number>('maxCompletionLines', 60);
 
             let tokenCount = 0;
 
@@ -1102,7 +1120,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
             // Streaming callback to update UI in real-time
             const onToken = streamingEnabled && showPartial ? (token: string, total: number) => {
                 tokenCount = total;
-                
+
                 // Update streaming display if real-time display is enabled
                 if (realTimeDisplay) {
                     this.updateStreamingCompletion(token);
@@ -1201,17 +1219,17 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
         // We want to override the "default" large block if we detect small edit.
 
         // SAFEGUARD: Validate line number exists (document may have changed during async awaits)
-    if (position.line >= document.lineCount) {
-        return config.get<number>('maxTokens', 128);
-    }
+        if (position.line >= document.lineCount) {
+            return config.get<number>('maxTokens', 128);
+        }
 
-    const line = document.lineAt(position.line);
-    
-    // SAFEGUARD: Validate character position is within line bounds
-    if (position.character > line.text.length) {
-        return config.get<number>('maxTokens', 128);
-    }
-    
+        const line = document.lineAt(position.line);
+
+        // SAFEGUARD: Validate character position is within line bounds
+        if (position.character > line.text.length) {
+            return config.get<number>('maxTokens', 128);
+        }
+
         const textAfter = line.text.substring(position.character);
         const lineText = line.text.trim();
 
@@ -1222,9 +1240,11 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
             return 32;
         }
 
-        // 2. If opening a block
+        // 2. If opening a block (function body, class, etc.)
         if (lineText.endsWith('{') || lineText.endsWith(':') || lineText.endsWith('(')) {
-            return config.get<number>('maxTokens', 128);
+            // Use user config limit or at least 300 tokens for function bodies
+            const userLimit = config.get<number>('maxTokens', 300);
+            return Math.max(300, userLimit);
         }
 
         // 3. Default (e.g. at end of empty line)
@@ -1340,7 +1360,8 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     public setAIContextTracker(tracker: { emitSuggestionGenerated?(completion: string, confidence: number, latency: number, tokenCount: number): string; on?(event: string, callback: (id: string) => void): void } | null): void {
         // Store tracker reference for future integration
         // This will be used to emit AI events during completion generation
-        (this as any).aiContextTracker = tracker;
+        this.aiContextTracker = tracker;
+        this.setupFeedbackLoop();
     }
 
     /**
@@ -1349,8 +1370,8 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     public getStatistics() {
         const totalRequests = this.statistics.cacheHits + this.statistics.cacheMisses;
         const cacheHitRate = totalRequests > 0 ? this.statistics.cacheHits / totalRequests : 0;
-        const avgLatency = this.statistics.completionsGenerated > 0 
-            ? this.statistics.totalLatency / this.statistics.completionsGenerated 
+        const avgLatency = this.statistics.completionsGenerated > 0
+            ? this.statistics.totalLatency / this.statistics.completionsGenerated
             : 0;
         const acceptanceRate = this.statistics.completionsGenerated > 0
             ? this.statistics.acceptedSuggestions / this.statistics.completionsGenerated
@@ -1389,7 +1410,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
      * Manual trigger for testing/debugging
      */
     public async triggerCompletion(
-        document?: vscode.TextDocument, 
+        document?: vscode.TextDocument,
         position?: vscode.Position
     ): Promise<vscode.InlineCompletionItem[]> {
         const editor = vscode.window.activeTextEditor;

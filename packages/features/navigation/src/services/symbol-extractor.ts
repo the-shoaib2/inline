@@ -1,6 +1,6 @@
 
 import * as vscode from 'vscode';
-import { TreeSitterService } from '@inline/language/parsers/tree-sitter-service';
+import { TreeSitterService } from '@inline/language';
 import { Symbol, SymbolKind, SymbolLocation, Scope, ScopeType } from '../models/symbol';
 import { SymbolExtractorStrategy } from '../strategies/symbol-extractor-strategy.interface';
 import { SymbolExtractorRegistry } from '../symbol-extractor-registry';
@@ -18,16 +18,16 @@ export class SymbolExtractor {
         this.registry = SymbolExtractorRegistry.getInstance();
         this.registerDefaultStrategies();
     }
-    
+
     private registerDefaultStrategies() {
         this.registry.register(new TypeScriptSymbolStrategy());
         this.registry.register(new PythonSymbolStrategy());
     }
-    
+
     public getStrategy(languageId: string): SymbolExtractorStrategy {
         const strategy = this.registry.getStrategy(languageId);
         if (strategy) return strategy;
-        
+
         // Return default if not found
         return this.registry.getStrategy('typescript') || new TypeScriptSymbolStrategy();
     }
@@ -50,9 +50,9 @@ export class SymbolExtractor {
     }
 
     private traverseAndFindIdentifiers(
-        node: any, 
-        name: string, 
-        strategy: SymbolExtractorStrategy, 
+        node: any,
+        name: string,
+        strategy: SymbolExtractorStrategy,
         results: any[]
     ) {
         if (strategy.isIdentifierNode(node) && node.text === name) {
@@ -175,7 +175,7 @@ export class SymbolExtractor {
         languageId: string
     ): Symbol[] {
         const symbols: Symbol[] = [];
-        
+
         const trimmedQuery = queryString.trim();
         if (!trimmedQuery || trimmedQuery.startsWith(';')) {
             return symbols;
@@ -228,15 +228,15 @@ export class SymbolExtractor {
         // Or re-find it?
         // For now, use node range for both if name node logic is effectively inside strategy.
         // Actually, original code was: `this.nodeToRange(nameNode)`.
-        
+
         // Refactoring opportunity: Strategy method to get Name Node? 
         // `getSymbolNameNode(node): any`.
         // I implemented `getSymbolName(node): string`. This returns text.
         // I should have implemented `getSymbolNameNode`.
-        
+
         // I will update the strategy in next step if this is inaccurate. 
         // For E2E it might be fine, but for VSCode "rename", precision matters.
-        
+
         const location: SymbolLocation = {
             uri: document.uri,
             range: this.nodeToRange(node),
@@ -297,35 +297,35 @@ export class SymbolExtractor {
         // Original code used `node.descendantsOfType('variable_declarator')`.
         // This is JS specific.
         // Strategy needs to handle how to extract variables from the declaration node.
-        
+
         // For Python `assignment`, the name matches immediately.
         // For JS `lexical_declaration`, it has children `variable_declarator`.
-        
+
         // This suggests `extractVariableSymbols` itself should be in strategy?
         // Or `getVariableDeclarators(node): any[]`?
-        
+
         // If I move `getSymbolName` etc to strategy, the logic here is:
         // Identify declaration node (via `getVariableNodeTypes`).
         // Then extract symbols from it.
-        
+
         // In simple case (Python), the assignment node *is* the one containing the name.
         // In JS, it contains `declarators`.
-        
+
         // Let's iterate children or ask strategy?
         // If I assume one-node-per-symbol?
         // `variable_declaration` in JS can have multiple `variable_declarator`.
-        
+
         // Simplest refactor without major redesign:
         // Strategy: `getDeclaredSymbols(node): {name: string, node: any}[]`
-        
+
         // But I defined `getSymbolName`.
-        
+
         // Let's just try to get name from current node. If null, try children?
-        
+
         const name = strategy.getSymbolName(node);
         if (name) {
-             const symbolNode = node; // Roughly
-             const location: SymbolLocation = {
+            const symbolNode = node; // Roughly
+            const location: SymbolLocation = {
                 uri: document.uri,
                 range: this.nodeToRange(symbolNode),
                 selectionRange: this.nodeToRange(symbolNode),
@@ -346,19 +346,19 @@ export class SymbolExtractor {
             for (const child of node.children) {
                 const childName = strategy.getSymbolName(child);
                 if (childName) {
-                     // ...
-                     symbols.push({
+                    // ...
+                    symbols.push({
                         name: childName, // ...
                         kind: strategy.isConstant(node) ? SymbolKind.Constant : SymbolKind.Variable, // Inherit constness from parent?
                         location: { uri: document.uri, range: this.nodeToRange(child), selectionRange: this.nodeToRange(child) },
                         scope,
                         definition: this.nodeToRange(child),
                         references: [],
-                     });
+                    });
                 }
             }
         }
-        
+
         return symbols;
     }
 

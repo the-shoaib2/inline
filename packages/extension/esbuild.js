@@ -138,6 +138,29 @@ async function main() {
         await ctx.rebuild();
         await ctx.dispose();
     }
+
+    // Copy Webview assets after build
+    try {
+        const fs = require('fs');
+        const webviewDist = path.resolve(__dirname, '../webview/dist');
+        const extensionMedia = path.resolve(__dirname, 'media/webview');
+
+        if (fs.existsSync(webviewDist)) {
+            console.log('[build] Copying webview assets...');
+            // Ensure target directory exists
+            if (!fs.existsSync(extensionMedia)) {
+                fs.mkdirSync(extensionMedia, { recursive: true });
+            }
+
+            // Copy contents
+            fs.cpSync(webviewDist, extensionMedia, { recursive: true });
+            console.log('[build] Webview assets copied successfully');
+        } else {
+            console.warn('[build] Warning: packages/webview/dist not found. Webview UI may be missing.');
+        }
+    } catch (err) {
+        console.error('[build] Failed to copy webview assets:', err);
+    }
 }
 
 main().catch((e) => {

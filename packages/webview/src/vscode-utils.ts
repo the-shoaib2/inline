@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // Type for the VS Code API
 interface VSCodeApi {
     postMessage(message: any): void;
@@ -38,7 +39,7 @@ class VSCodeWrapper {
                 this.vscode.postMessage({ command });
             }
         } else {
-             console.warn('VS Code API not initialized, cannot post message:', command);
+            console.warn('VS Code API not initialized, cannot post message:', command);
         }
     }
 

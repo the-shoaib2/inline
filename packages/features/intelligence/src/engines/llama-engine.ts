@@ -165,14 +165,14 @@ export class LlamaInference {
 
             // Load model
             this.logger.info('Loading model into memory...');
-            
+
             // Set FIM template
             const templateId = options.fimTemplate || 'default';
             let customConfig;
-            
+
             if (templateId === 'custom') {
                 const config = vscode.workspace.getConfiguration('inline');
-                customConfig = config.get<{prefix: string, suffix: string, middle: string}>('fim');
+                customConfig = config.get<{ prefix: string, suffix: string, middle: string }>('fim');
             }
 
             this.fimManager.setTemplate(templateId, customConfig);
@@ -180,8 +180,8 @@ export class LlamaInference {
 
             this.model = await llama.loadModel({
                 modelPath: modelPath,
-                useMlock: false, 
-                useMmap: true,   
+                useMlock: false,
+                useMmap: true,
                 gpuLayers: gpuLayers,
             });
             this.logger.info('Model loaded into memory');
@@ -304,16 +304,16 @@ export class LlamaInference {
             // Tokenize the prompt
             const tokens = this.model.tokenize(trimmedPrompt);
             this.logger.info(`Tokenized prompt: ${tokens.length} tokens`);
-            
+
             // Debug hex chars at end of prompt (only in debug level)
             const promptTail = trimmedPrompt.slice(-100);
-            
+
             // this.logger.debug(`[LlamaInference] Input Tokens: ${tokens.length}, Max Output: ${maxTokens}, Temp: ${temperature}`);
 
             // Ensure we have a persistent sequence
             if (!this.activeSequence) {
-                 this.logger.info('Initializing new persistent sequence...');
-                 this.activeSequence = this.context.getSequence();
+                this.logger.info('Initializing new persistent sequence...');
+                this.activeSequence = this.context.getSequence();
             }
             sequence = this.activeSequence; // Reuse the same sequence object
 
@@ -610,8 +610,8 @@ export class LlamaInference {
             this.logger.info(`Token generation loop completed. Iterations: ${loopIterations}, Tokens: ${tokensGenerated}`);
 
             if (tokensGenerated === 0) {
-                 this.logger.error('⚠️  Stream produced NO tokens! Model declined to generate or failed immediately.');
-                 this.logger.warn('Prompt might be malformed or model refused to generate.');
+                this.logger.error('⚠️  Stream produced NO tokens! Model declined to generate or failed immediately.');
+                this.logger.warn('Prompt might be malformed or model refused to generate.');
             }
 
             // Phase 9: DONE - Do NOT dispose sequence here.

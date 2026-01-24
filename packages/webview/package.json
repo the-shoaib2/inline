@@ -2,6 +2,10 @@
   "name": "@inline/webview",
   "private": true,
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/the-shoaib2/inline.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

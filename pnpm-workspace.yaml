@@ -7,3 +7,4 @@ packages:
 ignoredBuiltDependencies:
   - esbuild
   - node-llama-cpp
+  - unrs-resolver

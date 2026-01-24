@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { LlamaInference } from '../engines/llama-engine';
 import { Logger } from '@inline/shared';
+import { ModelInferenceConfig } from './model-inference-config';
 
 /**
  * Metadata for a code completion model.
@@ -51,6 +52,17 @@ export interface ModelRequirements {
     maxRAM?: number;
     preferGPU?: boolean;
     speed?: 'fast' | 'balanced' | 'quality';
+    category?: ModelCategory; // NEW: Explicit category
+    taskComplexity?: 'simple' | 'moderate' | 'complex'; // NEW: Task complexity
+}
+
+/**
+ * Model categories based on capability and size.
+ */
+export enum ModelCategory {
+    FAST = 'fast',       // <1B params - Simple completions, fast response
+    CODE = 'code',       // 1-7B params - Standard code generation
+    REASONING = 'reasoning' // >7B params - Complex logic, refactoring
 }
 
 /**
@@ -214,21 +226,27 @@ export class ModelManager {
                     const name = modelId.replace('imported_', '').replace(/_/g, ' ').replace(/\d+$/, '');
 
                     const metadata = this.extractModelMetadata(file);
+                    const inferredArch = ModelInferenceConfig.inferArchitecture(file);
+                    const architecture = metadata.architecture || inferredArch;
 
                     this.availableModels.set(modelId, {
                         id: modelId,
                         name: `Imported: ${name}`,
                         description: 'Imported model',
                         size: stats.size,
-                        languages: ['all'], // Universal support for imported models
-                        requirements: { vram: 0, ram: Math.ceil(stats.size / (1024 * 1024 * 1024)) + 2, cpu: true },
+                        languages: ModelInferenceConfig.inferLanguagesFromModel(name, architecture),
+                        requirements: {
+                            vram: 0,
+                            ram: ModelInferenceConfig.estimateRAM(stats.size),
+                            cpu: true
+                        },
                         isDownloaded: true,
                         path: modelPath,
-                        architecture: metadata.architecture || 'llama',
+                        architecture,
                         quantization: metadata.quantization,
                         parameterCount: metadata.parameterCount,
-                        contextWindow: 4096,
-                        fimTemplate: metadata.architecture // Heuristic: arch often maps to template
+                        contextWindow: ModelInferenceConfig.inferContextWindow(name, architecture, metadata.parameterCount),
+                        fimTemplate: architecture // Use architecture as FIM template hint
                     });
                 } catch (e) {
                     this.logger.warn(`Failed to stat imported model ${file}: ${e}`);
@@ -262,17 +280,27 @@ export class ModelManager {
                         const name = modelId.replace(/_/g, ' ').replace(/-/g, ' ');
 
                         if (!this.availableModels.has(modelId)) {
-                             this.availableModels.set(modelId, {
+                            const metadata = this.extractModelMetadata(file);
+                            const inferredArch = ModelInferenceConfig.inferArchitecture(file);
+                            const architecture = metadata.architecture || inferredArch;
+
+                            this.availableModels.set(modelId, {
                                 id: modelId,
                                 name: `Workspace: ${name}`,
                                 description: `Model from ${folder.name}/models`,
                                 size: stats.size,
-                                languages: ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust'], // Generic
-                                requirements: { vram: 0, ram: Math.ceil(stats.size / (1024 * 1024 * 1024)) + 2, cpu: true },
+                                languages: ModelInferenceConfig.inferLanguagesFromModel(name, architecture),
+                                requirements: {
+                                    vram: 0,
+                                    ram: ModelInferenceConfig.estimateRAM(stats.size),
+                                    cpu: true
+                                },
                                 isDownloaded: true,
                                 path: modelPath,
-                                architecture: 'llama', // Best guess
-                                contextWindow: 4096
+                                architecture,
+                                quantization: metadata.quantization,
+                                parameterCount: metadata.parameterCount,
+                                contextWindow: ModelInferenceConfig.inferContextWindow(name, architecture, metadata.parameterCount)
                             });
                         } else {
                             // Update existing model (if checking repeatedly)
@@ -379,6 +407,89 @@ export class ModelManager {
     }
 
     /**
+     * Categorize a model based on its parameter count.
+     */
+    private categorizeModel(model: ModelInfo): ModelCategory {
+        if (!model.parameterCount) {
+            // Fallback: use size as heuristic
+            if (model.size < 1 * 1024 * 1024 * 1024) return ModelCategory.FAST; // <1GB
+            if (model.size < 5 * 1024 * 1024 * 1024) return ModelCategory.CODE; // <5GB
+            return ModelCategory.REASONING;
+        }
+
+        // Parse parameter count (e.g., "1.5B", "7B", "13B")
+        const match = model.parameterCount.match(/([\d.]+)[bB]/);
+        if (!match) return ModelCategory.CODE; // Default
+
+        const params = parseFloat(match[1]);
+        if (params < 1) return ModelCategory.FAST;
+        if (params <= 7) return ModelCategory.CODE;
+        return ModelCategory.REASONING;
+    }
+
+    /**
+     * Get best model for a specific category.
+     */
+    public getBestModelByCategory(category: ModelCategory, language?: string): ModelInfo | null {
+        const downloadedModels = this.getDownloadedModels();
+        if (downloadedModels.length === 0) return null;
+
+        // Filter by category
+        const categoryModels = downloadedModels.filter(model =>
+            this.categorizeModel(model) === category
+        );
+
+        if (categoryModels.length === 0) {
+            // Fallback to any downloaded model
+            return this.getBestModel({ language, speed: 'balanced' });
+        }
+
+        // Filter by language if specified
+        let candidates = categoryModels;
+        if (language) {
+            const langMatches = categoryModels.filter(model =>
+                model.languages.includes(language) || model.languages.includes('all')
+            );
+            if (langMatches.length > 0) {
+                candidates = langMatches;
+            }
+        }
+
+        // Return smallest model in category for best speed
+        return candidates.sort((a, b) => a.size - b.size)[0];
+    }
+
+    /**
+     * Intelligently route to best model based on task complexity.
+     */
+    public routeToOptimalModel(requirements: ModelRequirements): ModelInfo | null {
+        // If explicit category specified, use it
+        if (requirements.category) {
+            return this.getBestModelByCategory(requirements.category, requirements.language);
+        }
+
+        // Infer category from task complexity
+        if (requirements.taskComplexity) {
+            let category: ModelCategory;
+            switch (requirements.taskComplexity) {
+                case 'simple':
+                    category = ModelCategory.FAST;
+                    break;
+                case 'moderate':
+                    category = ModelCategory.CODE;
+                    break;
+                case 'complex':
+                    category = ModelCategory.REASONING;
+                    break;
+            }
+            return this.getBestModelByCategory(category, requirements.language);
+        }
+
+        // Fallback to existing getBestModel logic
+        return this.getBestModel(requirements);
+    }
+
+    /**
      * Get optimal model for a specific language.
      * Prioritizes language-specific models over universal ones.
      * @param language Language ID
@@ -438,10 +549,10 @@ export class ModelManager {
         }
 
         const destination = path.join(this.modelsDirectory, `${modelId}.gguf`);
-        
+
         try {
             this.logger.info(`Downloading ${model.name} from HuggingFace...`);
-            
+
             await this.hfClient.downloadWithProgress(
                 model.huggingfaceRepo,
                 model.huggingfaceFile,
@@ -531,7 +642,7 @@ export class ModelManager {
         }
 
         if (!model.isDownloaded || !model.path) {
-             throw new Error(`Model ${modelId} is not available/downloaded`);
+            throw new Error(`Model ${modelId} is not available/downloaded`);
         }
 
         try {
@@ -544,7 +655,7 @@ export class ModelManager {
 
                 // Unload previous model to free resources
                 if (this.currentModel) {
-                     await this.inferenceEngine.unloadModel();
+                    await this.inferenceEngine.unloadModel();
                 }
 
                 // Read inference configuration
@@ -558,10 +669,10 @@ export class ModelManager {
 
                 // Load model with configured parameters
                 await this.inferenceEngine.loadModel(model.path!, {
-                     threads,
-                     gpuLayers,
-                     contextSize,
-                     fimTemplate
+                    threads,
+                    gpuLayers,
+                    contextSize,
+                    fimTemplate
                 });
                 this.currentModel = model;
 
@@ -732,7 +843,7 @@ export class ModelManager {
     getFimTemplateId(model?: ModelInfo): string {
         // 1. Check for manual user override in settings (Universal Support)
         const config = vscode.workspace.getConfiguration('inline');
-        const customFim = config.get<{prefix: string, suffix: string, middle: string}>('fim');
+        const customFim = config.get<{ prefix: string, suffix: string, middle: string }>('fim');
         if (customFim && customFim.prefix) {
             return 'custom';
         }

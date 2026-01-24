@@ -28,7 +28,7 @@ export class FunctionCompleter {
     public registerStrategy(strategy: FunctionStrategy): void {
         this.strategies.push(strategy);
     }
-    
+
     private getStrategy(languageId: string): FunctionStrategy {
         return this.strategies.find(s => s.supports(languageId)) || this.defaultStrategy;
     }
@@ -38,10 +38,21 @@ export class FunctionCompleter {
      */
     public detectFunctionBoundary(prefix: string, language: string): FunctionBoundary {
         const lines = prefix.split('\n');
-        const lastLine = lines[lines.length - 1] || '';
-        const trimmedLast = lastLine.trim();
+        let lastLine = lines[lines.length - 1] || '';
+        let trimmedLast = lastLine.trim();
 
-        // Calculate indent level
+        // FAILSAFE: If current line is empty or just an opening brace, look at the previous line
+        // This handles cases where user types "function foo() {" and presses Enter
+        if (lines.length > 1 && (trimmedLast.length === 0 || trimmedLast === '{')) {
+            const prevLine = lines[lines.length - 2];
+            // If previous line looks like a function start, use it for detection
+            if (prevLine.trim().length > 0) {
+                lastLine = prevLine;
+                trimmedLast = prevLine.trim();
+            }
+        }
+
+        // Calculate indent level (of the actual code line, not empty buffer)
         const indentLevel = lastLine.length - lastLine.trimStart().length;
 
         // Detect function patterns by strategy
@@ -67,7 +78,7 @@ export class FunctionCompleter {
         // The original code had generic brace check here. It should belong to strategy if specific.
         // However, "detectFunctionBoundary" mainly checks START.
         // The generic brace check for "inside unknown function" is a fallback.
-        
+
         // Let's rely on basic brace check for fallback or ask strategy?
         // Strategy interface doesn't have "areWeInside".
         // Use generic fallbacks similar to original implementation but slightly smarter?

@@ -1,13 +1,17 @@
 {
     "name": "@inline/context",
     "version": "0.1.0",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/the-shoaib2/inline.git"
+    },
     "description": "Context analysis and management for Inline extension",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "scripts": {
         "build": "tsc -p tsconfig.json --skipLibCheck",
         "watch": "tsc -p tsconfig.json --watch",
-        "clean": "rimraf dist"
+        "clean": "rimraf dist tsconfig.tsbuildinfo"
     },
     "dependencies": {
         "@inline/core": "workspace:*",

@@ -2,6 +2,10 @@
   "name": "inline",
   "version": "0.1.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/the-shoaib2/inline.git"
+  },
   "packageManager": "pnpm@10.25.0",
   "scripts": {
     "build": "turbo run build ",
@@ -18,9 +22,12 @@
     "validate:strict": "pnpm check-types:strict && pnpm lint && pnpm test"
   },
   "devDependencies": {
+    "@types/jest": "^30.0.0",
     "@vitest/coverage-v8": "^4.0.16",
     "@vitest/ui": "^4.0.16",
+    "jest": "^30.2.0",
     "rimraf": "^6.0.1",
+    "ts-jest": "^29.4.6",
     "turbo": "^2.3.3",
     "typescript": "^5.7.3",
     "vitest": "^4.0.16",

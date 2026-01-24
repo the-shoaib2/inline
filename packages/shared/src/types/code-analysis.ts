@@ -244,6 +244,8 @@ export interface CodeContext {
     relatedCode: RelatedCodeBlock[];
     recentEdits: EditHistory[];
     cursorIntent: CursorIntent | null;
+    repoMap?: string; // NEW: Repository Topology Map
+    inlineContext?: string; // NEW: Context from .inline folder
 
     // Legacy fields
     comments: string[];

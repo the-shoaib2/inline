@@ -1,19 +1,39 @@
 import { ModelInfo } from '@inline/intelligence';
 
 /**
- * Mock model for testing
+ * Mock model for testing with streaming support
  */
 export class MockModel {
   private responseDelay: number;
-  
-  constructor(delay: number = 100) {
+  private tokensPerSecond: number;
+  private predefinedResponses: Map<string, string>;
+  private tokenCount: number = 0;
+
+  constructor(delay: number = 100, tokensPerSecond: number = 20) {
     this.responseDelay = delay;
+    this.tokensPerSecond = tokensPerSecond;
+    this.predefinedResponses = new Map();
   }
-  
+
+  /**
+   * Set predefined response for a specific prompt
+   */
+  setPredefinedResponse(prompt: string, response: string): void {
+    this.predefinedResponses.set(prompt, response);
+  }
+
+  /**
+   * Generate completion (non-streaming)
+   */
   async generate(prompt: string): Promise<string> {
     // Simulate processing delay
     await new Promise(resolve => setTimeout(resolve, this.responseDelay));
-    
+
+    // Check for predefined response
+    if (this.predefinedResponses.has(prompt)) {
+      return this.predefinedResponses.get(prompt)!;
+    }
+
     // Generate mock completion based on prompt
     if (prompt.includes('function')) {
       return 'function example() {\n  return true;\n}';
@@ -24,6 +44,63 @@ export class MockModel {
     } else {
       return 'const result = true;';
     }
+  }
+
+  /**
+   * Generate completion with streaming tokens
+   */
+  async *generateStream(prompt: string, maxTokens: number = 50): AsyncGenerator<string> {
+    // Initial delay
+    await new Promise(resolve => setTimeout(resolve, this.responseDelay));
+
+    // Get response
+    const response = this.predefinedResponses.has(prompt)
+      ? this.predefinedResponses.get(prompt)!
+      : await this.generate(prompt);
+
+    // Tokenize and stream
+    const tokens = this.tokenize(response);
+    const tokenDelay = 1000 / this.tokensPerSecond;
+
+    for (let i = 0; i < Math.min(tokens.length, maxTokens); i++) {
+      yield tokens[i];
+      this.tokenCount++;
+      await new Promise(resolve => setTimeout(resolve, tokenDelay));
+    }
+  }
+
+  /**
+   * Simple tokenization (split by spaces and newlines)
+   */
+  private tokenize(text: string): string[] {
+    const tokens: string[] = [];
+    let current = '';
+
+    for (const char of text) {
+      if (char === ' ' || char === '\n' || char === '\t') {
+        if (current) {
+          tokens.push(current);
+          current = '';
+        }
+        tokens.push(char);
+      } else {
+        current += char;
+      }
+    }
+
+    if (current) {
+      tokens.push(current);
+    }
+
+    return tokens;
+  }
+
+  getTokenCount(): number {
+    return this.tokenCount;
+  }
+
+  resetTokenCount(): void {
+    this.tokenCount = 0;
   }
 }
 

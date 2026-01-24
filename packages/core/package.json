@@ -1,13 +1,17 @@
 {
     "name": "@inline/core",
     "version": "0.1.0",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/the-shoaib2/inline.git"
+    },
     "description": "Core framework for Inline VS Code extension",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "scripts": {
         "build": "tsc -p tsconfig.json",
         "watch": "tsc -p tsconfig.json --watch",
-        "clean": "rimraf dist"
+        "clean": "rimraf dist tsconfig.tsbuildinfo"
     },
     "devDependencies": {
         "@types/glob": "^8.1.0",

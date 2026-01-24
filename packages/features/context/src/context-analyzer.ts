@@ -7,6 +7,7 @@ import { ContextAnalysisRegistry } from './context-analysis-registry';
 // Strategies imported here only to register defaults (can be moved to package activation)
 import { TypeScriptAnalysisStrategy } from './strategies/typescript-analysis-strategy';
 import { PythonAnalysisStrategy } from './strategies/python-analysis-strategy';
+import { TokenIndex } from './analysis/token-index'; // NEW
 
 export interface RelatedFileContext {
     filePath: string;
@@ -19,11 +20,13 @@ export class ContextAnalyzer {
     private symbolCache: Map<string, Map<string, SymbolInfo>> = new Map();
     private dependencyCache: Map<string, DependencyInfo[]> = new Map();
     private maxCacheSize: number = 500;
-    
+
     private registry: ContextAnalysisRegistry;
+    private tokenIndex: TokenIndex; // NEW
 
     constructor() {
         this.registry = ContextAnalysisRegistry.getInstance();
+        this.tokenIndex = new TokenIndex(); // NEW
         this.registerDefaultStrategies();
     }
 
@@ -32,7 +35,7 @@ export class ContextAnalyzer {
         this.registry.register(new TypeScriptAnalysisStrategy());
         this.registry.register(new PythonAnalysisStrategy());
     }
-    
+
     private getStrategy(languageId: string): ContextAnalysisStrategy {
         const strategy = this.registry.getStrategy(languageId);
         if (strategy) {
@@ -79,7 +82,7 @@ export class ContextAnalyzer {
                         filePath: resolvedPath.fsPath,
                         symbols,
                         relevantCode,
-                        similarity: 1.0 
+                        similarity: 1.0
                     });
                 }
             } catch (error) {
@@ -100,22 +103,22 @@ export class ContextAnalyzer {
         // If languageId is provided, look up that strategy.
         // If not, maybe check current file extension?
         // Legacy behavior defaulted to 'typescript'.
-        
+
         let extensions: string[] = [];
         if (languageId) {
-             const strategy = this.registry.getStrategy(languageId);
-             if (strategy) extensions = strategy.getSupportedExtensions();
-        } 
-        
+            const strategy = this.registry.getStrategy(languageId);
+            if (strategy) extensions = strategy.getSupportedExtensions();
+        }
+
         if (extensions.length === 0) {
             // No specific language, try to infer from current file
-             // Or get specific strategy for current file?
-             // But for broader search, maybe use all supported extensions?
-             // Legacy behavior used 'typescript' default.
-             const strategy = this.getStrategy('typescript');
-             extensions = strategy.getSupportedExtensions();
+            // Or get specific strategy for current file?
+            // But for broader search, maybe use all supported extensions?
+            // Legacy behavior used 'typescript' default.
+            const strategy = this.getStrategy('typescript');
+            extensions = strategy.getSupportedExtensions();
         }
-        
+
         // Handle relative imports (./, ../)
         if (moduleName.startsWith('.')) {
             const currentDir = path.dirname(currentFile.fsPath);
@@ -247,7 +250,7 @@ export class ContextAnalyzer {
             const files = await vscode.workspace.findFiles(
                 new vscode.RelativePattern(workspaceFolder, '**/*.{ts,tsx,js,jsx}'),
                 '**/node_modules/**',
-                100 
+                100
             );
 
             const batchSize = 10;
@@ -282,43 +285,53 @@ export class ContextAnalyzer {
         const similarBlocks: RelatedCodeBlock[] = [];
 
         try {
-            const normalizedSnippet = this.normalizeCode(codeSnippet);
-
-            if (normalizedSnippet.length < 20) {
-                return similarBlocks; 
+            // Lazy Indexing (Non-blocking): If index is empty, trigger build in background and skip for now
+            if (this.tokenIndex.getStats().documents === 0) {
+                this.buildProjectIndex(workspaceFolder).catch(e => console.error(e));
+                return similarBlocks; // Return empty immediately to avoid blocking user typing
             }
-            
-            const strategy = this.getStrategy(language);
-            const extensions = strategy.getSupportedExtensions().map((e: string) => e.replace('.', '')).join(',');
 
-            const files = await vscode.workspace.findFiles(
-                new vscode.RelativePattern(workspaceFolder, `**/*.{${extensions}}`),
-                '**/node_modules/**',
-                50 
-            );
+            // 1. Search for relevant files using Token Index (RAG-lite)
+            const searchResults = this.tokenIndex.search(codeSnippet, 5);
 
-            for (const file of files) {
+            // 2. Extract relevant blocks from top results
+            for (const result of searchResults) {
                 try {
-                    const document = await vscode.workspace.openTextDocument(file);
+                    const uri = vscode.Uri.parse(result.uri);
+                    const document = await vscode.workspace.openTextDocument(uri);
                     const text = document.getText();
-                    
-                    // Use strategy for blocks
+
+                    const strategy = this.getStrategy(document.languageId); // Use document language
                     const blocks = strategy.extractCodeBlocks(text);
+
+                    // Find best matching block in this file
+                    let bestBlock: string | null = null;
+                    let bestSim = 0;
+
+                    const normalizedSnippet = this.normalizeCode(codeSnippet);
 
                     for (const block of blocks) {
                         const normalizedBlock = this.normalizeCode(block);
+                        // Standard Jaccard on specific block
                         const similarity = this.calculateSimilarity(normalizedSnippet, normalizedBlock);
 
-                        if (similarity > 0.7) {
-                            similarBlocks.push({
-                                code: block.substring(0, 500), 
-                                filePath: file.fsPath,
-                                similarity,
-                                context: `Similar pattern found in ${path.basename(file.fsPath)}`
-                            });
+                        if (similarity > bestSim) {
+                            bestSim = similarity;
+                            bestBlock = block;
                         }
                     }
+
+                    if (bestBlock && bestSim > 0.4) { // Threshold
+                        similarBlocks.push({
+                            code: bestBlock.substring(0, 500),
+                            filePath: uri.fsPath,
+                            similarity: bestSim,
+                            context: `Similar pattern found in ${path.basename(uri.fsPath)} (Score: ${result.score.toFixed(2)})`
+                        });
+                    }
+
                 } catch (error) {
+                    console.warn(`[ContextAnalyzer] Failed to process search result ${result.uri}`, error);
                 }
             }
 
@@ -330,8 +343,45 @@ export class ContextAnalyzer {
         }
     }
 
+    private isBuildingIndex = false;
+
+    /**
+     * Build token index for the project (One-time scan)
+     */
+    private async buildProjectIndex(workspaceFolder: vscode.WorkspaceFolder): Promise<void> {
+        if (this.isBuildingIndex) return;
+        this.isBuildingIndex = true;
+
+        try {
+            // console.log('[ContextAnalyzer] 🏗️ Building Token Index in background...');
+            const excludePattern = '**/{node_modules,dist,out,build,coverage,test,tests,.git,.vscode}/**';
+            // Limit to e.g. 50-100 files for performance in this lite version
+            const files = await vscode.workspace.findFiles(
+                new vscode.RelativePattern(workspaceFolder, '**/*.{ts,tsx,js,jsx,py,java,rs,go}'),
+                new vscode.RelativePattern(workspaceFolder, excludePattern),
+                100
+            );
+
+            for (const file of files) {
+                try {
+                    // Read file content
+                    const contentValues = await vscode.workspace.fs.readFile(file);
+                    const content = new TextDecoder().decode(contentValues);
+                    this.tokenIndex.update(file, content);
+                } catch {
+                    // ignore read errors
+                }
+            }
+            // console.log(`[ContextAnalyzer] ✅ Token index built with ${files.length} documents.`);
+        } catch (e) {
+            console.error('[ContextAnalyzer] Index build failed', e);
+        } finally {
+            this.isBuildingIndex = false;
+        }
+    }
+
     async detectCodingPatterns(
-        files: vscode.Uri[] 
+        files: vscode.Uri[]
     ): Promise<CodingPattern[]> {
         const patterns: Map<string, { count: number; examples: string[] }> = new Map();
 
@@ -342,15 +392,15 @@ export class ContextAnalyzer {
                 const strategy = this.getStrategy(document.languageId);
 
                 const detected = strategy.detectPatterns(text);
-                
+
                 for (const d of detected) {
                     const existing = patterns.get(d.patternName) || { count: 0, examples: [] };
-                     existing.count += d.matches.length;
-                     
-                     if (existing.examples.length < 3) {
-                         d.matches.slice(0, 3 - existing.examples.length).forEach((m: string) => existing.examples.push(m));
-                     }
-                     patterns.set(d.patternName, existing);
+                    existing.count += d.matches.length;
+
+                    if (existing.examples.length < 3) {
+                        d.matches.slice(0, 3 - existing.examples.length).forEach((m: string) => existing.examples.push(m));
+                    }
+                    patterns.set(d.patternName, existing);
                 }
             } catch (error) {
             }
@@ -361,7 +411,7 @@ export class ContextAnalyzer {
             result.push({
                 pattern,
                 frequency: data.count,
-                examples: data.examples.slice(0, 3) 
+                examples: data.examples.slice(0, 3)
             });
         }
 
@@ -371,13 +421,13 @@ export class ContextAnalyzer {
 
     private normalizeCode(code: string): string {
         return code
-            .replace(/\/\/.*$/gm, '')           
-            .replace(/\/\*[\s\S]*?\*\//g, '')   
-            .replace(/\s+/g, ' ')               
+            .replace(/\/\/.*$/gm, '')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/\s+/g, ' ')
             .trim()
             .toLowerCase();
     }
-    
+
     private calculateSimilarity(code1: string, code2: string): number {
         const tokens1 = new Set(code1.split(/\s+/));
         const tokens2 = new Set(code2.split(/\s+/));

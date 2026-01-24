@@ -1,13 +1,17 @@
 {
     "name": "@inline/intelligence",
     "version": "0.1.0",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/the-shoaib2/inline.git"
+    },
     "description": "AI model management and inference for Inline",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "scripts": {
         "build": "tsc -p tsconfig.json",
         "watch": "tsc -p tsconfig.json --watch",
-        "clean": "rimraf dist",
+        "clean": "rimraf dist tsconfig.tsbuildinfo",
         "test": "vitest run",
         "test:watch": "vitest",
         "test:coverage": "vitest run --coverage",

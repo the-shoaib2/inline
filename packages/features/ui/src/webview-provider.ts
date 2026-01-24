@@ -118,6 +118,9 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                 case 'unloadModel':
                     await this.unloadModel();
                     break;
+                case 'testModel':
+                    await this.testModel();
+                    break;
             }
         });
 
@@ -228,9 +231,9 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
         // These might not be in our hardcoded lists or global registry
         const managerModels = this.modelManager.getAllModels();
         for (const model of managerModels) {
-             if (!allModels.some((m: any) => m.id === model.id)) {
-                 allModels.push(model as any);
-             }
+            if (!allModels.some((m: any) => m.id === model.id)) {
+                allModels.push(model as any);
+            }
         }
 
         return allModels.map(model => ({
@@ -331,10 +334,10 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                     // Import the downloaded model
                     try {
                         const importedModel = await this._modelDownloader.importModel(filePath);
-                        
+
                         // Refresh to recognize the new model
                         await this.modelManager.refreshModels();
-                        
+
                         await this.modelManager.downloadModel(importedModel.id);
 
                         this._view?.webview.postMessage({
@@ -347,7 +350,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                     } catch (error) {
                         // Refresh UI even on error
                         this.sendData();
-                        
+
                         this._view?.webview.postMessage({
                             command: 'notification',
                             message: `Failed to import downloaded model: ${error}`,
@@ -464,7 +467,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                 type: 'info'
             });
         } catch (error) {
-             this._view?.webview.postMessage({
+            this._view?.webview.postMessage({
                 command: 'notification',
                 message: `Failed to unload model: ${error}`,
                 type: 'error'
@@ -542,7 +545,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
         for (let i = 0; i < filePaths.length; i++) {
             const filePath = filePaths[i];
             const fileName = filePath.split('/').pop() || filePath;
-            
+
             try {
                 this._view?.webview.postMessage({
                     command: 'notification',
@@ -553,7 +556,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                 const importedModel = await this._modelDownloader.importModel(filePath);
                 await this.modelManager.refreshModels();
                 await this.modelManager.downloadModel(importedModel.id);
-                
+
                 // Update UI after each import
                 this.sendData();
                 succeeded++;
@@ -580,7 +583,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
     private async importModel(filePath: string) {
         const startTime = Date.now();
         const fileName = filePath.split('/').pop() || filePath;
-        
+
         try {
             // Immediate feedback
             this._view?.webview.postMessage({
@@ -621,7 +624,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
             // Refresh UI even on error
             await this.modelManager.refreshModels();
             this.sendData();
-            
+
             this._view?.webview.postMessage({
                 command: 'notification',
                 message: `Failed to import ${fileName}: ${error instanceof Error ? error.message : String(error)}`,
@@ -729,7 +732,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
             currentRules.push(newRule);
             // Update UI immediately with new state
             this.sendData(currentRules);
-            
+
             await this._configManager.setCodingRules(currentRules);
             // No need to send data again, but we can to be safe after persistence
             // this.sendData();
@@ -740,7 +743,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                 type: 'error'
             });
             // Revert UI if failed
-            this.sendData(); 
+            this.sendData();
         }
     }
 
@@ -754,7 +757,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
                 } else if (field === 'enabled') {
                     rule[field] = Boolean(value);
                 }
-                
+
                 // Update UI immediately
                 this.sendData(currentRules);
 
@@ -775,7 +778,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
             const currentRules = [...(this._configManager.codingRules || [])];
             if (currentRules[index]) {
                 const ruleName = currentRules[index].name;
-                
+
                 // Show native confirmation dialog
                 const answer = await vscode.window.showWarningMessage(
                     `Are you sure you want to delete rule '${ruleName}'?`,
@@ -789,12 +792,12 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
 
                 const deletedName = currentRules[index].name;
                 currentRules.splice(index, 1);
-                
+
                 // Update UI immediately (Optimistic update)
                 this.sendData(currentRules);
 
                 await this._configManager.setCodingRules(currentRules);
-                
+
                 this._view?.webview.postMessage({
                     command: 'notification',
                     message: `Rule '${deletedName}' deleted`,
@@ -812,6 +815,103 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
         }
     }
 
+    /**
+     * Test the currently loaded model with a sample prompt
+     * Provides comprehensive validation and diagnostics
+     */
+    private async testModel(): Promise<void> {
+        try {
+            // Step 1: Check if model is loaded
+            const currentModel = this.modelManager.getCurrentModel();
+            if (!currentModel) {
+                this._view?.webview.postMessage({
+                    command: 'testModelResult',
+                    success: false,
+                    error: '❌ No model loaded\n\n📋 Steps to fix:\n1. Go to Model tab\n2. Select a model\n3. Click "Load Model"\n4. Wait for "Model loaded successfully"\n5. Return here and test again'
+                });
+                return;
+            }
+
+            // Step 2: Check if inference engine is available
+            const engine = this.modelManager.getInferenceEngine();
+            if (!engine) {
+                this._view?.webview.postMessage({
+                    command: 'testModelResult',
+                    success: false,
+                    error: `❌ Inference engine not initialized\n\nModel: ${currentModel.name}\n\n📋 Possible causes:\n- Model still loading\n- Insufficient RAM\n- Corrupted model file\n\n💡 Try:\n1. Unload model\n2. Reload model\n3. Check available RAM`
+                });
+                return;
+            }
+
+            // Step 3: Run test inference
+            const testPrompt = 'function add(a, b) {\n    return';
+            const startTime = Date.now();
+
+            console.log('[Inline] 🧪 Testing model with sample prompt...');
+
+            // Generate completion with timeout
+            const timeoutPromise = new Promise<string>((_, reject) =>
+                setTimeout(() => reject(new Error('Timeout after 30s')), 30000)
+            );
+
+            const completionPromise = engine.generateCompletion(testPrompt, {
+                maxTokens: 50,
+                temperature: 0.3
+            });
+
+            const result = await Promise.race([completionPromise, timeoutPromise]);
+            const latency = Date.now() - startTime;
+
+            // Step 4: Validate result
+            if (!result || result.trim().length === 0) {
+                this._view?.webview.postMessage({
+                    command: 'testModelResult',
+                    success: false,
+                    error: `⚠️ Model returned empty completion\n\nModel: ${currentModel.name}\nLatency: ${latency}ms\n\n📋 This might indicate:\n- Model still warming up (try again in 10s)\n- Incompatible prompt format\n- Model configuration issue\n- Insufficient context window\n\n💡 Try:\n1. Wait 10 seconds\n2. Test again\n3. Try different model if persists`
+                });
+                return;
+            }
+
+            // Step 5: Quality check
+            const completionLength = result.trim().length;
+            const hasCode = /[a-zA-Z0-9+\-*\/=]/.test(result);
+            const quality = completionLength > 5 && hasCode ? 'Good' : 'Poor';
+
+            // Success!
+            this._view?.webview.postMessage({
+                command: 'testModelResult',
+                success: true,
+                result: `✅ Model is working properly!\n\n📊 Test Results:\n━━━━━━━━━━━━━━━━━━━━━━\nModel: ${currentModel.name}\nLatency: ${latency}ms\nQuality: ${quality}\nOutput Length: ${completionLength} chars\n\n📝 Test Prompt:\n${testPrompt}\n\n🤖 Model Completion:\n${result}\n\n${latency < 1000 ? '⚡ Excellent speed!' : latency < 3000 ? '✓ Good speed' : '⚠️ Slow - consider smaller model'}\n${quality === 'Good' ? '✓ Quality looks good' : '⚠️ Quality could be better'}`
+            });
+
+            console.log(`[Inline] ✅ Model test passed: ${latency}ms, ${completionLength} chars`);
+
+        } catch (error: any) {
+            console.error('[Inline] ❌ Model test failed:', error);
+
+            let errorDetails = error.message || String(error);
+            let suggestions = '';
+
+            // Provide specific guidance based on error
+            if (errorDetails.includes('Timeout')) {
+                suggestions = '\n\n📋 Model is too slow:\n- Try smaller model (1-3B params)\n- Close other applications\n- Check CPU usage';
+            } else if (errorDetails.includes('memory') || errorDetails.includes('RAM')) {
+                suggestions = '\n\n📋 Insufficient memory:\n- Close other applications\n- Use smaller model\n- Restart VS Code';
+            } else if (errorDetails.includes('not found') || errorDetails.includes('ENOENT')) {
+                suggestions = '\n\n📋 Model file issue:\n- Verify file exists\n- Check file permissions\n- Re-import model';
+            } else {
+                suggestions = '\n\n📋 General troubleshooting:\n- Restart VS Code\n- Reload model\n- Check Output panel for details';
+            }
+
+            this._view?.webview.postMessage({
+                command: 'testModelResult',
+                success: false,
+                error: `❌ Test failed\n\n🔍 Error:\n${errorDetails}${suggestions}`
+            });
+        }
+    }
+
+    // HTML generation methods
     private _getHtmlForWebview(webview: vscode.Webview) {
         const extensionUri = this._extensionUri;
         const webviewUri = getResourceUri(extensionUri, RESOURCE_PATHS.WEBVIEW_ROOT);

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 
 // Import centralized language configuration
 // Note: This will be available once the language package is built

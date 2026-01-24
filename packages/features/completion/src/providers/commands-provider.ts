@@ -196,7 +196,7 @@ export class AICommandsProvider {
             if (this.contextEngine) {
                 const context = await this.contextEngine.buildContext(document, range.start);
                 // We create a lightweight context summary
-                 contextContext = `
+                contextContext = `
 Context:
 - Language: ${context.language}
 - Project: ${context.project}
@@ -242,24 +242,24 @@ ${context.imports.length > 0 ? '- Imports: ' + context.imports.slice(0, 5).map(i
                 }
             });
         } catch (error) {
-             vscode.window.showErrorMessage(`Failed to ${type} code: ${error instanceof Error ? error.message : String(error)}`);
-             this.logger.error(`Smart action ${type} failed: ${error}`);
+            vscode.window.showErrorMessage(`Failed to ${type} code: ${error instanceof Error ? error.message : String(error)}`);
+            this.logger.error(`Smart action ${type} failed: ${error}`);
         }
     }
 
-      /**
-     * Explain Code
-     */
+    /**
+   * Explain Code
+   */
     private async handleExplainCode(document: vscode.TextDocument, range: vscode.Range): Promise<void> {
-         if (!this.checkModelStatus()) return;
+        if (!this.checkModelStatus()) return;
 
-         try {
+        try {
             const selectedCode = document.getText(range);
             let contextContext = '';
 
             if (this.contextEngine) {
-                 const context = await this.contextEngine.buildContext(document, range.start);
-                 contextContext = `\nContext:\n- Variables in scope: ${context.variables.map(v => v.name).join(', ')}`;
+                const context = await this.contextEngine.buildContext(document, range.start);
+                contextContext = `\nContext:\n- Variables in scope: ${context.variables.map(v => v.name).join(', ')}`;
             }
 
             const instruction = `Explain what this code does in simple terms.${contextContext}`;

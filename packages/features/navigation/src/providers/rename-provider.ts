@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { SymbolIndex } from '../services/symbol-index';
 import { SymbolExtractor } from '../services/symbol-extractor';
-import { TreeSitterService } from '@inline/language/parsers/tree-sitter-service';
+import { TreeSitterService } from '@inline/language';
 
 /**
  * Provides "Rename Symbol" functionality
@@ -11,7 +11,7 @@ export class InlineRenameProvider implements vscode.RenameProvider {
         private symbolIndex: SymbolIndex,
         private symbolExtractor: SymbolExtractor,
         private treeSitterService: TreeSitterService
-    ) {}
+    ) { }
 
     /**
      * Prepare rename - validate that rename is possible

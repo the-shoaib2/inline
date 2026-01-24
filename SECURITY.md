@@ -18,7 +18,7 @@ We take the security of Inline seriously. If you believe you have found a securi
 
 **Please do NOT report security vulnerabilities through public GitHub issues.**
 
-Instead, please report them via email to: [your-security-email@example.com]
+Instead, please report them via email to: [security@inline.ai]
 
 You should receive a response within 48 hours. If for some reason you do not, please follow up via email to ensure we received your original message.
 
@@ -92,7 +92,7 @@ We appreciate the security research community's efforts in responsibly disclosin
 ## Contact
 
 For any security-related questions or concerns, please contact:
-- Email: [your-security-email@example.com]
+- Email: [security@inline.ai]
 - GitHub: [Create a private security advisory](https://github.com/yourusername/inline/security/advisories/new)
 
 ---

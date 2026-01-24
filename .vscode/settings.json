@@ -1,3 +1,10 @@
 {
-    "livePreview.defaultPreviewPath": "/resources/webview/model-manager.html"
+    "livePreview.defaultPreviewPath": "/resources/webview/model-manager.html",
+    // Disable GitHub Copilot during Inline extension development
+    "github.copilot.enable": {
+        "*": false
+    },
+    // Extension development settings
+    "extensions.ignoreRecommendations": false,
+    "debug.javascript.usePreview": true
 }
