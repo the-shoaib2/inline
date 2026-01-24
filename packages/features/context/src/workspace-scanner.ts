@@ -66,11 +66,13 @@ export class WorkspaceScanner {
                 // If scanning root (no wildcard), check existence directly
                 if (!pattern.includes('*')) {
                     if (await this.fileExists(workspaceUri, pattern)) {
+                        require('fs').appendFileSync('fs_debug.log', `[detectProjectType] MATCHED: ${def.projectType} via exact file ${pattern}\n`);
                         return { projectType: def.projectType };
                     }
                 } else {
                     // Wildcard check
                     if (await this.hasFiles(workspaceUri, pattern)) {
+                        require('fs').appendFileSync('fs_debug.log', `[detectProjectType] MATCHED: ${def.projectType} via wildcard ${pattern}\n`);
                         return { projectType: def.projectType };
                     }
                 }
@@ -87,6 +89,9 @@ export class WorkspaceScanner {
      */
     private async hasFiles(workspaceUri: vscode.Uri, pattern: string): Promise<boolean> {
         const files = await this.fs.findFiles(new vscode.RelativePattern(workspaceUri, pattern).pattern, null, 1);
+        if (files.length > 0) {
+            console.log(`[WorkspaceScanner] Pattern '${pattern}' MATCHED file: ${files[0].fsPath}`);
+        }
         return files.length > 0;
     }
 
@@ -301,8 +306,7 @@ export class WorkspaceScanner {
         try {
             // Find TypeScript/JavaScript files
             const files = await this.fs.findFiles(
-                // Simplify pattern for benchmark environment handling
-                '**/*.{ts,tsx,js,jsx}',
+                new vscode.RelativePattern(workspaceUri, '**/*.{ts,tsx,js,jsx}').pattern,
                 '**/node_modules/**',
                 5 // Sample 5 files
             );

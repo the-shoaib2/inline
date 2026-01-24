@@ -26,7 +26,15 @@ const Uri = {
 vi.mock('vscode', () => ({
     Uri,
     RelativePattern: class {
-        constructor(public base: any, public pattern: string) { }
+        public base: any;
+        public pattern: string;
+        constructor(base: any, pattern: string) {
+            this.base = base;
+            const path = require('path');
+            const fsSync = require('fs');
+            this.pattern = path.join(base.fsPath, pattern).replace(/\\/g, '/');
+            fsSync.appendFileSync('fs_debug.log', `[RelativePattern Mock] Created: ${this.pattern}\n`);
+        }
     },
     workspace: {
         getWorkspaceFolder: () => ({ uri: Uri.file('/test/workspace') }),
@@ -38,8 +46,37 @@ vi.mock('vscode', () => ({
             languageId: 'typescript'
         }),
         fs: {
-            stat: () => Promise.resolve({ type: 1, size: 100 }),
-            readFile: () => Promise.resolve(new Uint8Array())
+            stat: (uri: vscode.Uri) => {
+                const fsReal = require('fs/promises');
+                const fsSync = require('fs');
+                fsSync.appendFileSync('fs_debug.log', `[MOCK FS] stat: ${uri.fsPath}\n`);
+                return fsReal.stat(uri.fsPath).then((s: any) => ({
+                    type: s.isDirectory() ? 2 : 1,
+                    size: s.size
+                })).catch((e: any) => {
+                    fsSync.appendFileSync('fs_debug.log', `[MOCK FS] stat FAILED: ${uri.fsPath}\n`);
+                    throw e;
+                });
+            },
+            readFile: (uri: vscode.Uri) => {
+                const fsReal = require('fs/promises');
+                return fsReal.readFile(uri.fsPath);
+            },
+            writeFile: (uri: vscode.Uri, content: Uint8Array) => {
+                const fsReal = require('fs/promises');
+                console.log(`[MOCK FS] Writing to: ${uri.fsPath}`);
+                return fsReal.writeFile(uri.fsPath, content);
+            },
+            createDirectory: (uri: vscode.Uri) => {
+                const fsReal = require('fs/promises');
+                return fsReal.mkdir(uri.fsPath, { recursive: true });
+            },
+            readDirectory: (uri: vscode.Uri) => {
+                const fsReal = require('fs/promises');
+                return fsReal.readdir(uri.fsPath, { withFileTypes: true }).then((entries: any[]) =>
+                    entries.map(e => [e.name, e.isDirectory() ? 2 : 1])
+                );
+            }
         },
         onDidSaveTextDocument: () => ({ dispose: () => { } }),
         getConfiguration: () => ({ get: () => true })

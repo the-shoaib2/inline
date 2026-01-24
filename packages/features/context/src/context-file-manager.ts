@@ -78,9 +78,12 @@ export class ContextFileManager {
         }
 
         // Generate new content
+        console.log('[ContextFileManager] Building content...');
         const content = this.buildContextContent(projectContext, customContent);
+        console.log('[ContextFileManager] Content built, length:', content.length);
 
         // Write to file
+        console.log(`[ContextFileManager] Writing to ${contextFileUri.fsPath}`);
         await vscode.workspace.fs.writeFile(
             contextFileUri,
             new TextEncoder().encode(content)
