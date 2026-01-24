@@ -1,6 +1,15 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import Parser, { Language } from 'web-tree-sitter';
+import type WebTreeSitter from 'web-tree-sitter';
+import * as webTreeSitterPackage from 'web-tree-sitter';
+
+// Workaround for mismatch between web-tree-sitter types (which declare a default export)
+// and runtime behavior (which exports a named Parser class).
+const Parser = (webTreeSitterPackage as any).Parser as typeof WebTreeSitter;
+const Language = (webTreeSitterPackage as any).Language as typeof WebTreeSitter.Language;
+
+type Parser = WebTreeSitter;
+type Language = WebTreeSitter.Language;
 import { Logger } from '@inline/shared';
 import { NativeLoader } from '@inline/shared';
 import { RESOURCE_PATHS, getResourcePath } from '@inline/shared';
