@@ -15,15 +15,16 @@
     },
     "dependencies": {
         "@inline/core": "workspace:*",
-        "@inline/shared": "workspace:*",
+        "@inline/events": "workspace:*",
         "@inline/language": "workspace:*",
-        "@inline/storage": "workspace:*",
-        "@inline/events": "workspace:*"
+        "@inline/shared": "workspace:*",
+        "@inline/storage": "workspace:*"
     },
     "devDependencies": {
         "@types/node": "22.10.5",
         "@types/vscode": "^1.97.0",
         "esbuild": "^0.24.2",
+        "ts-node": "^10.9.2",
         "typescript": "^5.7.3"
     }
 }

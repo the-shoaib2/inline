@@ -246,6 +246,22 @@ export async function activate(context: vscode.ExtensionContext) {
                         contextFileManager.watchContextFiles(workspace.uri);
 
                         logger.info(`✓ Context ready for ${workspace.name}`);
+
+                        // Real-time update on file save
+                        const watcher = vscode.workspace.onDidSaveTextDocument((doc) => {
+                            if (vscode.workspace.getWorkspaceFolder(doc.uri) === workspace) {
+                                // Debounce the update
+                                if ((workspace as any)._contextUpdateTimeout) {
+                                    clearTimeout((workspace as any)._contextUpdateTimeout);
+                                }
+                                (workspace as any)._contextUpdateTimeout = setTimeout(async () => {
+                                    logger.info(`File saved: ${doc.fileName} - Updating context...`);
+                                    const updatedContext = await workspaceScanner.scanWorkspace(workspace.uri);
+                                    await contextFileManager.generateContextFile(workspace.uri, updatedContext);
+                                }, 2000); // 2s debounce
+                            }
+                        });
+                        context.subscriptions.push(watcher);
                     } catch (error) {
                         logger.warn(`Failed to generate context for ${workspace.name}:`, error as Error);
                     }
