@@ -129,6 +129,22 @@ async function main() {
             /* add to the end of plugins array */
             esbuildProblemMatcherPlugin,
         ],
+        alias: {
+            'punycode': require.resolve('punycode/'),
+        },
+        banner: {
+            js: `
+// Suppress DEP0040 (punycode) warning from external dependencies
+(function() {
+    const originalEmitWarning = process.emitWarning;
+    process.emitWarning = function(warning, type, code, ...args) {
+        if (code === 'DEP0040') return;
+        if (type === 'DeprecationWarning' && warning.toString().includes('punycode')) return;
+        return originalEmitWarning.apply(this, arguments);
+    };
+})();
+`,
+        },
         tsconfig: "./tsconfig.json",
     });
 

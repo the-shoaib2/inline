@@ -163,7 +163,7 @@
           "type": "number",
           "default": 0.4,
           "minimum": 0.1,
-          "maximum": 1.0,
+          "maximum": 1,
           "description": "Opacity of ghost text completions (0.1 = very faint, 1.0 = solid)"
         },
         "inline.ghostText.fontStyle": {
@@ -351,18 +351,19 @@
     "typescript": "^5.7.3"
   },
   "dependencies": {
-    "@inline/core": "workspace:*",
-    "@inline/shared": "workspace:*",
     "@inline/completion": "workspace:*",
-    "@inline/intelligence": "workspace:*",
-    "@inline/storage": "workspace:*",
-    "@inline/language": "workspace:*",
-    "@inline/ui": "workspace:*",
+    "@inline/core": "workspace:*",
     "@inline/events": "workspace:*",
+    "@inline/intelligence": "workspace:*",
+    "@inline/language": "workspace:*",
     "@inline/navigation": "workspace:*",
+    "@inline/shared": "workspace:*",
+    "@inline/storage": "workspace:*",
+    "@inline/ui": "workspace:*",
     "@types/tar": "^6.1.13",
+    "node-llama-cpp": "^3.3.3",
+    "punycode": "^2.3.1",
     "tar": "^7.5.2",
-    "web-tree-sitter": "0.25.2",
-    "node-llama-cpp": "^3.3.3"
+    "web-tree-sitter": "0.25.2"
   }
 }

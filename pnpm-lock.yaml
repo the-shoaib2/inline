@@ -89,6 +89,9 @@ importers:
       node-llama-cpp:
         specifier: ^3.3.3
         version: 3.14.4(typescript@5.7.3)
+      punycode:
+        specifier: ^2.3.1
+        version: 2.3.1
       tar:
         specifier: ^7.5.2
         version: 7.5.2
