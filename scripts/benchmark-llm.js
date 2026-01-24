@@ -10,6 +10,24 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
+// Mock vscode before requiring anything that uses it
+const mockVscode = {
+    window: {
+        createOutputChannel: () => ({
+            appendLine: () => { },
+            show: () => { },
+            dispose: () => { }
+        })
+    },
+    workspace: {
+        getConfiguration: () => ({
+            get: () => true
+        })
+    }
+};
+
+require.cache['vscode'] = { id: 'vscode', exports: mockVscode, loaded: true }; const Module = require('module'); const originalRequire = Module.prototype.require; Module.prototype.require = function(id) { if (id === 'vscode') return mockVscode; return originalRequire.apply(this, arguments); };
+
 // Import the compiled inference engine
 const { LlamaInference } = require('../out/src/core/llama-inference');
 
