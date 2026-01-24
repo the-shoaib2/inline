@@ -10,4 +10,3 @@ int linear_search(int arr[], int size, int target) {
     return -1; // Target not found
 }
 
-><><><><><><><><                ><

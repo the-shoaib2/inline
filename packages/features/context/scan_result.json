@@ -1,0 +1,17 @@
+{
+  "projectName": "sample-workspace",
+  "projectType": "JavaScript",
+  "dependencies": {},
+  "structure": [
+    "hello.c",
+    "liner-serch.cpp  [F:linear_search, F:for, F:if]",
+    "test-decorators.ts",
+    "test.py",
+    "test.ts"
+  ],
+  "conventions": {
+    "indentation": "2 spaces",
+    "quotes": "double",
+    "semicolons": false
+  }
+}
