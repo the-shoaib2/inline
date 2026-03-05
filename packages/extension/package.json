@@ -363,7 +363,7 @@
     "@types/tar": "^6.1.13",
     "node-llama-cpp": "^3.3.3",
     "punycode": "^2.3.1",
-    "tar": "^7.5.2",
+    "tar": "^7.5.10",
     "web-tree-sitter": "0.25.2"
   }
 }
